@@ -211,6 +211,34 @@ kernel_config_remove() { # FILE
 	must sysctl --system >/dev/null
 }
 
+install_zswap() {
+	checkvars SWAP_SIZE
+	if [[ ! -e /swapfile ]]; then
+		say; say "Creating $SWAP_SIZE swap file ..."
+		must install -m 600 /dev/null /swapfile
+		must fallocate -l $SWAP_SIZE /swapfile
+		must mkswap /swapfile
+	fi
+	if ! grep -qE '^/swapfile[[:space:]]' /etc/fstab; then
+		append "/swapfile none swap sw 0 0
+" /etc/fstab
+		must systemctl daemon-reload
+	fi
+	if ! grep -qE '^/swapfile[[:space:]]' /proc/swaps; then
+		must swapon /swapfile
+	fi
+
+	say; say "Enabling zswap ..."
+	save "w /sys/module/zswap/parameters/enabled - - - - Y
+" /etc/tmpfiles.d/zswap.conf
+	must systemd-tmpfiles --create /etc/tmpfiles.d/zswap.conf
+}
+uninstall_zswap() {
+	say; say "Disabling zswap ..."
+	rm_file /etc/tmpfiles.d/zswap.conf
+	printf "%s\n" N | must tee /sys/module/zswap/parameters/enabled >/dev/null
+}
+
 install_low_ports() {
 	say; say "Configuring kernel to allow binding to ports < 1024 by any user ..."
 	kernel_config_add 50-unprivileged-ports.conf 'net.ipv4.ip_unprivileged_port_start=0'
