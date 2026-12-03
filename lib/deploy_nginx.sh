@@ -100,9 +100,10 @@ $proxy_headers
 $proxy_nobuffer_options
 	}
 
-	location /xrowset.events {
+	location /rowset.events {
 $proxy_options
 $proxy_nobuffer_options
+		proxy_read_timeout 1d;
 	}
 
 	location /api.txt {
@@ -135,7 +136,7 @@ $acme_location
 server {
 	listen 443 ssl;
 	server_name $DOMAIN;
-	client_max_body_size 32m;
+	client_max_body_size 4096m;
 
 	ssl_protocols TLSv1.2 TLSv1.3;
 	ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:!3DES:!RC4:!MD5:!ADH:!AECDH';

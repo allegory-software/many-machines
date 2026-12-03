@@ -8,7 +8,7 @@ varfile() { # DIR VAR
 	[[ ! $NO_PRIVATE_VARS && -f $DIR/.$FILE ]] && { R1=$DIR/.$FILE; return 0; }
 	local INC found
 	# gor through all include dirs recursively with a single find command.
-	for INC in `find -L $DIR -maxdepth 10 -type d -name '.?*' | sort`; do
+	for INC in `find -L $DIR -maxdepth 10 -type d -name '.?*' | LC_ALL=C sort`; do
 		# not stopping when a file is found to allow overriding,
 		# if you prefix the include dirs to force an include order.
 		[[ -f $INC/$FILE ]] && { R1=$INC/$FILE; found=1; }
@@ -42,7 +42,7 @@ cat_all_varfiles() { # [PREFIX="local "] DIR
 	checkvars DIR
 	local -A R2 # init R2 as local map (even if already exists).
 	# go through all include dirs recursively with a single find command.
-	local INC; for INC in `find -L $DIR -maxdepth 10 -type d -name '.?*' | sort`; do
+	local INC; for INC in `find -L $DIR -maxdepth 10 -type d -name '.?*' | LC_ALL=C sort`; do
 		_add_varfiles $INC
 	done
 	_add_varfiles $DIR
