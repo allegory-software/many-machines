@@ -43,6 +43,10 @@ package_install() { # PACKAGE1 ...
 	apt_get_install "$@"
 }
 
+package_install_for() { # COMMAND PACKAGE
+	[[ -x $(type -P -- "$1") ]] || package_install "$2"
+}
+
 package_uninstall() { # PACKAGE1 ...
 	apt_get_purge "$@"
 }

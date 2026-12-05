@@ -11,6 +11,6 @@ must mv --backup=numbered var.new var
 must chmod 770 var
 
 [[ "$KEY" ]] && {
-	package_version git-crypt >/dev/null || package_install git-crypt
+	package_install_for git-crypt git-crypt
 	var_unlock "$KEY"
 }

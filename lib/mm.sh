@@ -126,7 +126,7 @@ uninstall_mon() {
 var_unlock() { # KEY
 	local KEY=$1
 	checkvars KEY-
-	package_version git-crypt >/dev/null || package_install git-crypt
+	package_install_for git-crypt git-crypt
 	(
 	must cd /root/mm/var
 	on_exit run rm -f ../var_git_crypt_key

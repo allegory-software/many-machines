@@ -8,7 +8,7 @@ checkvars REPO
 [[ -d var/.git ]] && die "Remove var/.git first."
 [[ -f var/.gitattributes ]] && die "Remove var/.gitattributes first."
 
-package_version git-crypt >/dev/null || package_install git-crypt
+package_install_for git-crypt git-crypt
 
 must mkdir -p var
 must cd var
