@@ -38,7 +38,6 @@ don't need to learn programming to be a sysadmin.
   * rsync between machines
 * Backups
   * files incremental backup and restore
-  * deploy backup, restore, clone, move
 * Monitoring & alerting
   * probing for disk, RAM, CPU, service status
   * logging to sample files for graph display

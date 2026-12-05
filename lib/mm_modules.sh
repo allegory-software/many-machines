@@ -8,8 +8,6 @@
 # - install only what's needed, and have a library of installers ready.
 # - split code into package-specific and distro-specific libraries so we
 #   can support multiple distros in the future if needed.
-# - modules can also have their own backup and restore functions for
-#   integration with the backup system.
 #
 # The module logic is reused for machine-level and deploy-level services
 # too, which is why we use $NAMES instead of $MODULES when we're abstracting.
@@ -139,11 +137,6 @@ _deploy_services() { R1=$DEPLOY_SERVICES; }
 deploy_start()  { ACTION=start LIST=_deploy_services _md_action "$@"; }
 deploy_stop()   { ACTION=stop  LIST=_deploy_services _md_action "$@"; }
 
-# executed locally on the mm machine (the backup actions are remote).
-_md_backup_modules() { md_modules; _md_with_action_fn $R1; }
-_md_backup()  { ACTION=backup  LIST=_md_backup_modules _md_action "$@"; }
-_md_restore() { ACTION=restore LIST=_md_backup_modules _md_action "$@"; }
-
 # executed locally on the target machine.
 md_is_running() { # SERVICE
 	local SERVICE=$1
@@ -183,6 +176,18 @@ deploy_rename() { # DEPLOY= NEW_NAME ...
 	must dry mv \
 		var/deploys/$DEPLOY \
 		var/deploys/$DEPLOY1
+
+	if DEPLOY=$DEPLOY1 md_var backup_machines; then
+		local backup_machines=$R1 backup_machine
+		local dir0=/home/mm_backup/$DEPLOY  # deploy's backups dir on backup machines
+		local dir1=/home/mm_backup/$DEPLOY1 # same dir, renamed
+		for backup_machine in $backup_machines; do
+			MACHINE=$backup_machine must ssh_script "
+				[[ ! -e $dir1 ]] || die 'Backup dir already exists: $dir1'
+				mv_dir $dir0 $dir1"
+		done
+		DEPLOY=$DEPLOY1 backup_key_gen
+	fi
 
 	DEPLOY=$DEPLOY1 md_ssh_script "deploy_start all"
 }

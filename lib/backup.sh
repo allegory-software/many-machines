@@ -1,0 +1,157 @@
+# backup lib: backup account that deploys push their backups to, and their keys.
+
+# backup account module ------------------------------------------------------
+
+install_backup_user() {
+	checkvars BACKUP_QUOTA
+	user_create mm_backup
+	HOME=/home/mm_backup USER=mm_backup ssh_mk_config_dir
+	must touch /home/mm_backup/.ssh/authorized_keys
+	# forced command of each deploy's key: accepts only an rsync push into a new
+	# timestamp dir of the deploy, deletes the deploy's backups older than 30 days
+	# while the deploy is over quota, links unchanged files to the deploy's latest
+	# backup, and publishes the backup with an atomic rename.
+	save '#!/bin/bash
+quota_kb='$(( BACKUP_QUOTA * 1024 * 1024 ))'
+cd /home/mm_backup/$1 || exit 1
+read -r rsync server flags dot dir more <<< "$SSH_ORIGINAL_COMMAND"
+ts=${dir%/}
+ts_re="^[0-9]{4}(-[0-9]{2}){5}$"
+flags_re="^-[rltz]+e\.[a-zA-Z]+$"
+if [[ $rsync != rsync || $server != --server || $dot != . || $more \
+	|| ! $flags =~ $flags_re || ! $ts =~ $ts_re ]]
+then
+	printf "%s\n" "Only rsync push into a timestamp dir is allowed." >&2
+	exit 1
+fi
+if [[ -e $ts ]]; then
+	printf "%s\n" "MM_BACKUP_EXISTS" >&2
+	exit 1
+fi
+
+shopt -s nullglob
+backups=()
+for d in */; do
+	d=${d%/}
+	[[ $d =~ $ts_re ]] && backups+=($d)
+done
+
+min_ts=$(date -u -d "30 days ago" +%Y-%m-%d-%H-%M-%S)
+used_kb=$(du -sk . | cut -f1)
+i=0
+while (( used_kb > quota_kb )) && [[ ${backups[i]} && ${backups[i]} < $min_ts ]]; do
+	mv -T ${backups[i]} ${backups[i]}~delete
+	rm -rf ${backups[i]}~delete
+	used_kb=$(du -sk . | cut -f1)
+	i=$((i + 1))
+done
+if (( used_kb > quota_kb )); then
+	printf "%s\n" "Backup quota exceeded." >&2
+	exit 1
+fi
+
+latest=
+(( i < ${#backups[@]} )) && latest=${backups[-1]}
+stage=$ts~$$
+trap "rm -rf $stage" EXIT
+rsync --server $flags --munge-links ${latest:+--link-dest=../$latest} . $stage/ || exit
+mv -T $stage $ts
+' /home/mm_backup/push root 755
+}
+
+# authorize a deploy's key to push into the deploy's own dir.
+backup_user_authorize() { # DEPLOY "PUBKEY"
+	local deploy=$1 pubkey=$2
+	checkvars deploy pubkey-
+	local dir=/home/mm_backup/$deploy # deploy's backups dir
+	must mkdir -p $dir
+	must chown mm_backup:mm_backup $dir
+	must chmod 700 $dir
+	local file=/home/mm_backup/.ssh/authorized_keys
+	local s= line # file contents without the deploy's old key
+	while IFS= read -r line; do
+		[[ ${line##* } == "$deploy" ]] && continue
+		s+="$line"$'\n'
+	done < $file
+	s+="restrict,command=\"/home/mm_backup/push $deploy\" $pubkey"$'\n'
+	save "$s" $file
+}
+
+# remove the keys of deploys that are not in the list.
+backup_user_scrub() { # "DEPLOY1 ..."
+	local -A deploys # {deploy -> 1}
+	to_keys deploys $1
+	local file=/home/mm_backup/.ssh/authorized_keys
+	local s= line # file contents with only the listed deploys' keys
+	while IFS= read -r line; do
+		local deploy=${line##* } # key comment
+		[[ ${deploys[$deploy]} ]] || continue
+		s+="$line"$'\n'
+	done < $file
+	save "$s" $file
+}
+
+# deploy backup keys ---------------------------------------------------------
+
+# remove the keys of deploys that don't back up to this machine anymore.
+backup_keys_scrub() { # MACHINE=
+	checkvars MACHINE
+	INACTIVE=1 active_deploys; local all_deploys=$R1
+	local deploys= deploy m # deploys that back up to MACHINE
+	for deploy in $all_deploys; do
+		DEPLOY=$deploy md_var backup_machines
+		for m in $R1; do
+			[[ $m == $MACHINE ]] && deploys+=" $deploy"
+		done
+	done
+	must ssh_script backup_user_scrub "$deploys"
+}
+
+# runs as the deploy user: replace the key pair and ssh files in the app's var dir.
+_backup_key_gen() { # "HOSTS_CONFIG" "KNOWN_HOSTS"
+	local hosts_config=$1 known_hosts=$2
+	local dir=/home/$DEPLOY/app/$APP_SUBDIR/var/mm_backup # backup ssh files dir
+	rm_dir $dir
+	must mkdir -m 700 $dir
+	must ssh-keygen -q -t ed25519 -N '' -C $DEPLOY -f $dir/key
+	save "$known_hosts" $dir/known_hosts
+	save "$hosts_config\
+Host *
+  User mm_backup
+  IdentityFile $dir/key
+  UserKnownHostsFile $dir/known_hosts
+  ConnectTimeout 10
+  BatchMode yes
+" $dir/ssh_config
+	must catfile $dir/key.pub; local pubkey=$R1
+	rm_file $dir/key.pub
+	printf "%s\n" "$pubkey"
+}
+
+# make a new backup key for a deploy, authorize it on the deploy's backup
+# machines and remove the keys of deploys that don't back up there anymore.
+backup_key_gen() { # DEPLOY= MACHINE=
+	checkvars DEPLOY MACHINE
+	must md_var backup_machines; local backup_machines=$R1
+	local hosts_config= known_hosts= # ssh config entries and host keys of backup machines
+	local backup_machine
+	for backup_machine in $backup_machines; do
+		must ssh_hostkey $backup_machine
+		known_hosts+="$backup_machine ${R1#* }"$'\n'
+		DEPLOY= MACHINE=$backup_machine must md_var public_ip; local host=$R1
+		DEPLOY= MACHINE=$backup_machine md_var public_port_ssh; local port=$R1
+		hosts_config+="\
+Host $backup_machine
+  HostName $host
+  ${port:+Port $port}
+  HostKeyAlias $backup_machine
+"
+	done
+	local pubkey
+	pubkey=$(AS_DEPLOY=1 md_ssh_script _backup_key_gen "$hosts_config" "$known_hosts") \
+		|| die "_backup_key_gen [$?]"
+	for backup_machine in $backup_machines; do
+		MACHINE=$backup_machine must ssh_script backup_user_authorize $DEPLOY "$pubkey"
+		MACHINE=$backup_machine backup_keys_scrub
+	done
+}

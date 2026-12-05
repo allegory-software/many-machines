@@ -1,0 +1,5 @@
+#!/bin/bash
+# BACKUP ;; make a new backup key for deploy(s) and authorize it on the backup machine
+. mmlib
+
+NOALL=1 each_deploy backup_key_gen

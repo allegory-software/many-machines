@@ -26,9 +26,6 @@
 		- updating root's key updates its pubkey it to all remote backup users
 	- backup to machine command that pushes to backup user
 
-- d-backups: copy
-- m-backups: list, backup, restore, copy
-
 - m-rename
 - d-rename
 
