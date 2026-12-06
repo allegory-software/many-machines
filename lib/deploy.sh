@@ -289,6 +289,8 @@ ${DEFAULT_COUNTRY:+default_country = '$DEFAULT_COUNTRY'}
 
 ${BACKUP_MACHINES:+backup_machines = '$BACKUP_MACHINES'}
 ${BACKUP_ENCRYPT_KEY:+backup_encrypt_key = '$BACKUP_ENCRYPT_KEY'}
+${BACKUP_QUOTA:+backup_quota = $BACKUP_QUOTA}
+${BACKUP_MIN_RETENTION_DAYS:+backup_min_retention_days = $BACKUP_MIN_RETENTION_DAYS}
 
 ${SESSION_COOKIE_SECURE_FLAG:+session_cookie_secure_flag = $SESSION_COOKIE_SECURE_FLAG}
 
