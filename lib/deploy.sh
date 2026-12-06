@@ -288,6 +288,7 @@ ${CLOUDFLARE_TURN_API_TOKEN:+cloudflare_turn_api_token = '$CLOUDFLARE_TURN_API_T
 ${DEFAULT_COUNTRY:+default_country = '$DEFAULT_COUNTRY'}
 
 ${BACKUP_MACHINES:+backup_machines = '$BACKUP_MACHINES'}
+${BACKUP_ENCRYPT_KEY:+backup_encrypt_key = '$BACKUP_ENCRYPT_KEY'}
 
 ${SESSION_COOKIE_SECURE_FLAG:+session_cookie_secure_flag = $SESSION_COOKIE_SECURE_FLAG}
 

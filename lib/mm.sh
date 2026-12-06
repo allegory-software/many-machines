@@ -12,10 +12,6 @@ install_mm() {
 	)
 }
 
-postinstall_mm() {
-	mm $MACHINE var-sync
-}
-
 uninstall_mm() {
 	/root/mm/uninstall
 	rm_dir /root/mm

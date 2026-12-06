@@ -19,7 +19,7 @@ cd /home/mm_backup/$1 || exit 1
 read -r rsync server flags dot dir more <<< "$SSH_ORIGINAL_COMMAND"
 ts=${dir%/}
 ts_re="^[0-9]{4}(-[0-9]{2}){5}$"
-flags_re="^-[rltz]+e\.[a-zA-Z]+$"
+flags_re="^-[crltz]+e\.[a-zA-Z]+$"
 if [[ $rsync != rsync || $server != --server || $dot != . || $more \
 	|| ! $flags =~ $flags_re || ! $ts =~ $ts_re ]]
 then

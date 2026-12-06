@@ -1,0 +1,14 @@
+#!/bin/bash
+# BACKUP ;; generate the backup encryption and decryption keys in mm var
+. mmlib
+
+decrypt_key=var/.backup_decrypt_key
+encrypt_key=var/backup_encrypt_key
+[[ ! -e $encrypt_key && ! -L $encrypt_key ]] || die "Key already exists: $encrypt_key"
+if [[ ! -f $decrypt_key ]]; then
+	must dry mkdir -p var/vars
+	must dry age-keygen -o $decrypt_key
+fi
+[[ $DRY ]] && exit 0
+key=$(age-keygen -y $decrypt_key) || die "Cannot read $decrypt_key"
+save "$key" $encrypt_key
