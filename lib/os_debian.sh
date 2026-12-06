@@ -156,6 +156,9 @@ uninstall_iptables() {
 }
 
 install_nftables() {
+	local udp_rule
+	[[ $UDP_PORTS ]] && udp_rule="
+		udp dport { ${UDP_PORTS//[[:space:]]/,} } accept"
 	save '#!/usr/sbin/nft -f
 flush ruleset
 include "/etc/nftables.d/*.conf"
@@ -172,8 +175,7 @@ table inet filter {
 		ip protocol icmp accept
 		ip6 nexthdr icmpv6 accept
 
-		tcp dport { ${TCP_PORTS//[[:space:]]/,} } accept
-		udp dport { ${UDP_PORTS//[[:space:]]/,} } accept
+		tcp dport { ${TCP_PORTS//[[:space:]]/,} } accept$udp_rule
 	}
 	chain forward {
 		type filter hook forward priority 0; policy drop;
@@ -255,7 +257,6 @@ install_ups_apc() {
 
 	save '#!/bin/bash
 printf "%s | %s\n" "$(date)" "doshutdown script" >> /var/log/apccontrol.log
-mm . hibernate-pc
 NOTHIS=1 mm '$UPS_MACHINES' shutdown
 ' /etc/apcupsd/doshutdown root 755
 

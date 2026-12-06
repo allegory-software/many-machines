@@ -1,11 +1,27 @@
 # ssh lib: ssh config and operation wrappers.
 
 # common ssh options for ssh, autossh, sshfs and rsync
-ssh_opt() { # MACHINE= [SSH_CLOSE=]
+ssh_opt() { # MACHINE= [SSH_CLOSE=] -> SSH options, command prefix
+	local auth=publickey
+	R2=()
+	if DEPLOY= md_varfile root_pass && [[ ${R1##*/} == .root_pass && -s $R1 ]]; then
+		auth+=,password
+		R2=(env
+			SSH_ASKPASS="$PWD/lib/ssh-askpass"
+			SSH_ASKPASS_REQUIRE=force
+			MM_SSH_ROOT_PASS_FILE="$PWD/$R1"
+		)
+	fi
 	R1=(
 		-o ConnectTimeout=3
-		-o PreferredAuthentications=publickey
+		-o PreferredAuthentications=$auth
 		-o UserKnownHostsFile=var/machines/$MACHINE/.ssh_hostkey
+	)
+	[[ ${#R2[@]} != 0 ]] && R1+=(
+		-o BatchMode=no
+		-o PasswordAuthentication=yes
+		-o StrictHostKeyChecking=yes
+		-o NumberOfPasswordPrompts=1
 	)
 	# try current key but also any old keys, in case the pubkey was not updated
 	# on the remote host when the privkey was renewed.
@@ -30,11 +46,13 @@ ssh_to() { # [AS_USER=] [AS_DEPLOY=1 DEPLOY=] MACHINE= [SSH_TTY=1] ["SCRIPT" ARG
 	ip_port_of "$MACHINE" ssh; local HOST=$R1 PORT=$R2
 	local sudo; [[ $AS_USER ]] && { [[ $1 ]] && sudo="sudo -i -u $AS_USER --" || sudo="su - $AS_USER --"; }
 	ssh_opt
+	[[ ${#R2[@]} != 0 ]] && R1+=(-l root)
+	[[ $PORT ]] && R1+=(-p "$PORT")
 	[[ $MM_SSH_TTY ]] && R1+=(-t) || R1+=(-o BatchMode=yes)
 	# NOTE: ssh relays the remote command's exit code back to the user,
 	# so it's hard to tell when ssh fails from when the command fails,
 	# so all scripts must exit with code 0, anything else will cause an abort.
-	run ssh "${R1[@]}" $HOST${PORT:+:$PORT} -- $sudo "$@"; local ret=$?
+	run "${R2[@]}" ssh "${R1[@]}" "$HOST" -- $sudo "$@"; local ret=$?
 	[[ $ret == 0 ]] || debug "MACHINE=$MACHINE ssh_to $sudo: [$ret]"
 	return $ret
 }
@@ -255,7 +273,8 @@ rsync_dir() {
 	[[ $DRY ]] && local VERBOSE=1
 	[[ $PROGRESS ]] && say
 
-	local ssh_cmd; [[ $MACHINE ]] && { ssh_opt; ssh_cmd=(ssh "${R1[@]}"); }
+	local -a ssh_cmd R2=()
+	[[ $MACHINE ]] && { ssh_opt; ssh_cmd=(ssh "${R1[@]}"); }
 
 	[[ $LINK_DIR ]] && {
 		LINK_DIR=`realpath $LINK_DIR`
@@ -263,7 +282,7 @@ rsync_dir() {
 	}
 
 	# NOTE: use `foo/bar/./baz/qux` dot syntax to end up with `$DST_DIR/baz/qux` !
-	R1=(rsync
+	R1=("${R2[@]}" rsync
 		--recursive --relative --links --perms --times --devices --specials --hard-links --timeout=5
 		--ignore-missing-args
 		${PROGRESS:+--info=progress2}

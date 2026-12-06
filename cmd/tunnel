@@ -26,7 +26,8 @@ checkvars REMOTE_PORT LOCAL_PORT? LOCAL_IP?
 _f() {
 	ip_of $MACHINE; local HOST=$R1
 	lsof -i :$LOCAL_PORT >/dev/null && die "Port already bound: $LOCAL_PORT"
-	SSH_CLOSE=1 ssh_opt; run autossh "${R1[@]}" -f -N -M 0 -T \
+	SSH_CLOSE=1 ssh_opt
+	run "${R2[@]}" autossh "${R1[@]}" -f -N -M 0 -T \
 		-L ${LOCAL_IP:-127.0.0.1}:${LOCAL_PORT:-$REMOTE_PORT}:localhost:$REMOTE_PORT \
 		root@$HOST
 }
