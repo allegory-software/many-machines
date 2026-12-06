@@ -121,8 +121,8 @@ _backup_key_gen() { # "HOSTS_CONFIG" "KNOWN_HOSTS"
 	save "${hosts_config}\
 Host *
   User mm_backup
-  IdentityFile $dir/key
-  UserKnownHostsFile $dir/known_hosts
+  IdentityFile var/mm_backup/key
+  UserKnownHostsFile var/mm_backup/known_hosts
   ConnectTimeout 10
   BatchMode yes
 " $dir/ssh_config

@@ -1,0 +1,3 @@
+#!/bin/bash
+# BACKUP ; [TIMESTAMP|all] ; list or upload app backups
+exec mmd app upload-backup "$@"
