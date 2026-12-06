@@ -3,7 +3,7 @@
 # backup account module ------------------------------------------------------
 
 install_backup_user() {
-	checkvars BACKUP_QUOTA
+	checkvars BACKUP_QUOTA_GB
 	local retention_age
 	printf -v retention_age '%q' "${BACKUP_MIN_RETENTION_DAYS:-7} days ago"
 	user_create mm_backup
@@ -14,7 +14,7 @@ install_backup_user() {
 	# age while the deploy is over quota, links unchanged files to the deploy's
 	# latest backup, and publishes the backup with an atomic rename.
 	save '#!/bin/bash
-quota_kb='$(( BACKUP_QUOTA * 1024 * 1024 ))'
+quota_kb='$(( BACKUP_QUOTA_GB * 1024 * 1024 ))'
 cd /home/mm_backup/$1 || exit 1
 read -r rsync server flags dot dir more <<< "$SSH_ORIGINAL_COMMAND"
 ts=${dir%/}
