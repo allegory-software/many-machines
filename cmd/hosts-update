@@ -14,7 +14,7 @@ each_deploy  update_host
 
 update_known_hosts() {
 	ip_of $MACHINE; local IP=$R1
-	must catfile var/machines/$MACHINE/.ssh_hostkey
+	must ssh_hostkey $MACHINE
 	local key=${R1#* } file=$HOME/.ssh/known_hosts
 	if [[ -f $file ]]; then
 		remove_line "^$MACHINE[ ,]" "$file"

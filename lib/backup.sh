@@ -115,7 +115,8 @@ _backup_key_gen() { # "HOSTS_CONFIG" "KNOWN_HOSTS"
 	must mkdir -m 700 $dir
 	must ssh-keygen -q -t ed25519 -N '' -C $DEPLOY -f $dir/key
 	save "$known_hosts" $dir/known_hosts
-	save "$hosts_config\
+	# braces needed: the line continuation joins the var name with "Host".
+	save "${hosts_config}\
 Host *
   User mm_backup
   IdentityFile $dir/key

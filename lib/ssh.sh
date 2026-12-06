@@ -116,7 +116,13 @@ ssh_save() { # S FILE [USER] [MODE]
 
 ssh_hostkey() {
 	ip_of "$1"; local MACHINE=$R2
-	catfile var/machines/$MACHINE/.ssh_hostkey
+	catfile var/machines/$MACHINE/.ssh_hostkey || return
+	# newer ssh-keyscan also saves a "# HOST:PORT SSH-2.0-..." line: skip it.
+	local s=$R1 line
+	while IFS= read -r line; do
+		[[ $line == \#* ]] && continue
+		R1=$line
+	done <<< "$s"
 }
 
 ssh_hostkey_update() {
