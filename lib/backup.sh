@@ -4,13 +4,15 @@
 
 install_backup_user() {
 	checkvars BACKUP_QUOTA
+	local retention_age
+	printf -v retention_age '%q' "${BACKUP_MIN_RETENTION_DAYS:-7} days ago"
 	user_create mm_backup
 	HOME=/home/mm_backup USER=mm_backup ssh_mk_config_dir
 	must touch /home/mm_backup/.ssh/authorized_keys
 	# forced command of each deploy's key: accepts only an rsync push into a new
-	# timestamp dir of the deploy, deletes the deploy's backups older than 30 days
-	# while the deploy is over quota, links unchanged files to the deploy's latest
-	# backup, and publishes the backup with an atomic rename.
+	# timestamp dir of the deploy, deletes backups older than the minimum retention
+	# age while the deploy is over quota, links unchanged files to the deploy's
+	# latest backup, and publishes the backup with an atomic rename.
 	save '#!/bin/bash
 quota_kb='$(( BACKUP_QUOTA * 1024 * 1024 ))'
 cd /home/mm_backup/$1 || exit 1
@@ -36,7 +38,7 @@ for d in */; do
 	[[ $d =~ $ts_re ]] && backups+=($d)
 done
 
-min_ts=$(date -u -d "30 days ago" +%Y-%m-%d-%H-%M-%S)
+min_ts=$(date -u -d '"$retention_age"' +%Y-%m-%d-%H-%M-%S)
 used_kb=$(du -sk . | cut -f1)
 i=0
 while (( used_kb > quota_kb )) && [[ ${backups[i]} && ${backups[i]} < $min_ts ]]; do
