@@ -264,17 +264,24 @@ rsync_dir() {
 	local PROGRESS=$PROGRESS; [[ $TERM ]] || PROGRESS=
 	checkvars SRC DST LINK_DIR?
 
-	[[ $SRC_MACHINE ]] && { ip_of "$SRC_MACHINE"; SRC="root@$R1:$SRC"; }
-	[[ $DST_MACHINE ]] && { ip_of "$DST_MACHINE"; DST="root@$R1:$DST"; }
 	[[ $SRC_MACHINE && $DST_MACHINE ]] && die "Can't copy between two remotes."
-	local MACHINE=$SRC_MACHINE$DST_MACHINE
+	local MACHINE=$SRC_MACHINE$DST_MACHINE port
+	if [[ $MACHINE ]]; then
+		ip_port_of "$MACHINE" ssh; port=$R2
+		[[ $SRC_MACHINE ]] && SRC="root@$R1:$SRC"
+		[[ $DST_MACHINE ]] && DST="root@$R1:$DST"
+	fi
 
 	sayn "Sync'ing${DRY:+ DRY}: '${SRC_MACHINE:+$SRC_MACHINE:}$SRC_DIR' -> '${DST_MACHINE:+$DST_MACHINE:}$DST_DIR'${LINK_DIR:+ lnk '$LINK_DIR'} ... "
 	[[ $DRY ]] && local VERBOSE=1
 	[[ $PROGRESS ]] && say
 
 	local -a ssh_cmd R2=()
-	[[ $MACHINE ]] && { ssh_opt; ssh_cmd=(ssh "${R1[@]}"); }
+	if [[ $MACHINE ]]; then
+		ssh_opt
+		ssh_cmd=(ssh "${R1[@]}")
+		[[ $port ]] && ssh_cmd+=(-p "$port")
+	fi
 
 	[[ $LINK_DIR ]] && {
 		LINK_DIR=`realpath $LINK_DIR`

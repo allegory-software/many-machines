@@ -230,7 +230,7 @@ ip_of() { # MD -> IP, MACHINE, 'LOCAL|PUBLIC'
 ip_port_of() { # MD SERVICE -> IP, PORT, MACHINE
 	local md=$1 service=$2
 	ip_of "$md"; local ip=$R1 m=$R2 kind=$R3
-	MACHINE=$m md_var ${kind}_port_${service}; local port=$R1
+	DEPLOY= MACHINE=$m md_var ${kind}_port_${service}; local port=$R1
 	R1=$ip R2=$port R3=$m
 }
 

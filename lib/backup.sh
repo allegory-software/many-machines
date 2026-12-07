@@ -81,42 +81,35 @@ save_backup_due
 ' /home/mm_backup/push root 755
 }
 
-# authorize a deploy's key to push into the deploy's own dir.
-backup_user_authorize() { # DEPLOY "PUBKEY"
-	local deploy=$1 pubkey=$2
-	checkvars deploy pubkey-
-	local dir=/home/mm_backup/$deploy # deploy's backups dir
-	must mkdir -p $dir
-	must chown mm_backup:mm_backup $dir
-	must chmod 700 $dir
-	local file=/home/mm_backup/.ssh/authorized_keys
-	local s= line # file contents without the deploy's old key
-	while IFS= read -r line; do
-		[[ ${line##* } == "$deploy" ]] && continue
-		s+="$line"$'\n'
-	done < $file
-	s+="restrict,command=\"/home/mm_backup/push $deploy\" $pubkey"$'\n'
-	save "$s" $file
-}
-
-# remove the keys of deploys that are not in the list.
-backup_user_scrub() { # "DEPLOY1 ..."
+# Keep keys for the listed deploys and install a replacement if provided.
+backup_user_update_keys() { # "DEPLOY1 ..." [DEPLOY "PUBKEY"]
 	local -A deploys # {deploy -> 1}
 	to_keys deploys $1
+	local deploy=$2 pubkey=$3
+	if [[ $deploy ]]; then
+		checkvars deploy pubkey-
+		local dir=/home/mm_backup/$deploy
+		must mkdir -p $dir
+		must chown mm_backup:mm_backup $dir
+		must chmod 700 $dir
+	fi
 	local file=/home/mm_backup/.ssh/authorized_keys
-	local s= line # file contents with only the listed deploys' keys
+	local s= line key_deploy
 	while IFS= read -r line; do
-		local deploy=${line##* } # key comment
-		[[ ${deploys[$deploy]} ]] || continue
+		key_deploy=${line##* }
+		[[ ${deploys[$key_deploy]} && $key_deploy != "$deploy" ]] || continue
 		s+="$line"$'\n'
 	done < $file
+	if [[ $deploy && ${deploys[$deploy]} ]]; then
+		s+="restrict,command=\"/home/mm_backup/push $deploy\" $pubkey"$'\n'
+	fi
 	save "$s" $file
 }
 
 # deploy backup keys ---------------------------------------------------------
 
-# remove the keys of deploys that don't back up to this machine anymore.
-backup_keys_scrub() { # MACHINE=
+# Update keys on a backup machine for the deploys that back up there.
+backup_keys_update() { # MACHINE= [DEPLOY "PUBKEY"]
 	checkvars MACHINE
 	INACTIVE=1 active_deploys; local all_deploys=$R1
 	local deploys= deploy m # deploys that back up to MACHINE
@@ -126,7 +119,7 @@ backup_keys_scrub() { # MACHINE=
 			[[ $m == $MACHINE ]] && deploys+=" $deploy"
 		done
 	done
-	must ssh_script backup_user_scrub "$deploys"
+	must ssh_script backup_user_update_keys "$deploys" "$@"
 }
 
 # runs as the deploy user: replace the key pair and ssh files in the app's var dir.
@@ -174,7 +167,80 @@ Host $backup_machine
 	pubkey=$(AS_DEPLOY=1 md_ssh_script _backup_key_gen "$hosts_config" "$known_hosts") \
 		|| die "_backup_key_gen [$?]"
 	for backup_machine in $backup_machines; do
-		MACHINE=$backup_machine must ssh_script backup_user_authorize $DEPLOY "$pubkey"
-		MACHINE=$backup_machine backup_keys_scrub
+		MACHINE=$backup_machine backup_keys_update "$DEPLOY" "$pubkey"
 	done
+}
+
+# backup import ---------------------------------------------------------------
+
+_backup_import_mkdir() { # VAR_DIR STAGE
+	[[ -d $1 ]] || die "Deploy var directory not found: $1"
+	must run_as "$DEPLOY" 'mkdir -p --' "$1/backups"
+	must mkdir -m 700 -- "$2"
+}
+
+_backup_import_publish() { # STAGE DEST
+	local stage=$1 dest=$2
+	must flock -x 9
+	[[ ! -e $dest && ! -L $dest ]] || die "Backup already exists: $dest"
+	must chown "$DEPLOY:$DEPLOY" -- "$stage"
+	must mv -T -- "$stage" "$dest"
+} 9<"${2%/*}"
+
+backup_import() { # DEPLOY= MACHINE= BACKUP_MACHINE TIMESTAMP
+	local backup_machine=$1 timestamp=$2
+	local ts_re='^[0-9]{4}(-[0-9]{2}){5}$'
+	[[ $timestamp =~ $ts_re ]] || die "Expected a backup timestamp (yyyy-mm-dd-hh-mm-ss)"
+	checkvars DEPLOY MACHINE
+	check_machine "$backup_machine"
+	md_var app_subdir .; local var_dir=/home/$DEPLOY/app/$R1/var
+	local src_dir=/home/mm_backup/$DEPLOY/$timestamp
+	local dest=$var_dir/backups/$timestamp
+	if [[ $DRY ]]; then
+		say "DRY: import $backup_machine:$src_dir to $MACHINE:$dest"
+		return
+	fi
+
+	local stage
+	stage=$(mktemp -d) || die "Cannot make a temporary backup directory"
+	on_exit rm -rf -- "$stage"
+	local files=$stage/files
+	must mkdir -- "$files"
+	SRC_MACHINE=$backup_machine SRC_DIR=$src_dir/./. DST_DIR=$files NODELETE=1 rsync_dir
+
+	[[ -d $files/uploads && ! -L $files/uploads ]] || die "Backup uploads missing"
+	local db=$files/db.mdbx
+	if [[ ! -f $db ]]; then
+		db=$files/db.delta
+		[[ -f $files/db.base.mdbx && ! -L $files/db.base.mdbx ]] \
+			|| die "Incremental backup base database missing"
+	fi
+	[[ -f $db && ! -L $db ]] || die "Backup database missing"
+
+	local header
+	if IFS= read -r -N 21 header < "$db" && [[ $header == age-encryption.org/v1 ]]; then
+		local key=var/.backup_decrypt_key file
+		[[ -r $key ]] || die "Backup decryption key missing: $key"
+		must find "$files" -type f -print0 > "$stage/files-list"
+		while IFS= read -r -d '' file; do
+			must age -d -i "$key" -o "$stage/decrypted" -- "$file"
+			must mv -T -- "$stage/decrypted" "$file"
+		done < "$stage/files-list"
+	fi
+
+	if [[ $db == "$files/db.delta" ]]; then
+		local base_file=$files/base
+		[[ -f $base_file && ! -L $base_file ]] || die "Incremental backup base missing"
+		local base=$(<"$base_file")
+		[[ $base =~ $ts_re ]] || die "Invalid incremental backup base: $base"
+	fi
+
+	local dst_stage=$dest~import-${stage##*.}
+	FUNCS=_backup_import_mkdir must ssh_script _backup_import_mkdir "$var_dir" "$dst_stage"
+	on_exit ssh_script 'rm -rf --' "$dst_stage"
+	DST_MACHINE=$MACHINE SRC_DIR=$stage/./files DST_DIR=$dst_stage/ \
+		DST_USER=$DEPLOY NODELETE=1 rsync_dir
+	FUNCS=_backup_import_publish must ssh_script _backup_import_publish "$dst_stage" "$dest"
+	trap - EXIT
+	must rm -rf -- "$stage"
 }

@@ -2,4 +2,4 @@
 # BACKUP ;; remove keys of deploys that don't back up to machine(s) anymore
 . mmlib
 
-NOALL=1 each_machine backup_keys_scrub
+NOALL=1 each_machine backup_keys_update
