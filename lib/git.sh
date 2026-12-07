@@ -42,8 +42,17 @@ is_git_commit_hash() {
 	[[ $1 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
 }
 
-git_clone_for() { # USER REPO DIR [VERSION]
+_git_checkout_commit() { # COMMIT [QUIET]
+	local commit=$1 quiet=$2
+	if [[ $(git rev-parse --verify --quiet "$commit^{commit}") != "$commit" ]]; then
+		must git fetch --depth=1 $quiet origin "$commit"
+	fi
+	must git checkout $quiet --detach "$commit"
+}
+
+git_clone_for() { # USER REPO DIR [VERSION [SDK_SUBDIR SDK_COMMIT]]
 	local USER=$1 REPO=$2 DIR=$3 VERSION=${4:-master}
+	local sdk_subdir=$5 sdk_commit=$6
 	checkvars USER REPO DIR
 	local is_commit=
 	is_git_commit_hash "$VERSION" && is_commit=1
@@ -54,7 +63,15 @@ git_clone_for() { # USER REPO DIR [VERSION]
 	must chown -Rh root:root $DIR
 	must cd $DIR
 	if [[ -d .git ]]; then
-		local changes=$(git status --porcelain 2>/dev/null)
+		local changes
+		if [[ $sdk_commit ]]; then
+			changes=$(git status --porcelain -- . ":(exclude,literal)$sdk_subdir") \
+				|| die "Cannot check local changes in $DIR"
+			changes+=$(git diff --cached --name-only -- "$sdk_subdir") \
+				|| die "Cannot check staged changes in $DIR/$sdk_subdir"
+		else
+			changes=$(git status --porcelain 2>/dev/null)
+		fi
 		if [[ $changes && ! $FORCE_CHECKOUT ]]; then
 			[[ $is_commit ]] && die "$DIR has local changes. Cannot check out $VERSION."
 			say
@@ -66,20 +83,36 @@ git_clone_for() { # USER REPO DIR [VERSION]
 	else
 		must git init $QUIET
 	fi
+	if [[ $sdk_commit && -e $sdk_subdir/.git ]]; then
+		local sdk_changes
+		sdk_changes=$(git -C "$sdk_subdir" status --porcelain) \
+			|| die "Cannot check local changes in $DIR/$sdk_subdir"
+		if [[ $sdk_changes ]]; then
+			[[ $FORCE_CHECKOUT ]] || die "$DIR/$sdk_subdir has local changes."
+			must git -C "$sdk_subdir" reset --hard
+		fi
+	fi
 	run  git remote rm  origin 2>/dev/null
 	must git remote add origin $REPO
 	if [[ $is_commit ]]; then
-		if [[ $(git rev-parse --verify --quiet "$VERSION^{commit}") != "$VERSION" ]]; then
-			must git fetch --depth=1 $QUIET origin "$VERSION"
-		fi
-		must git checkout $QUIET --detach "$VERSION"
+		_git_checkout_commit "$VERSION" "$QUIET"
 	else
 		must git -c advice.objectNameWarning=false fetch --depth=1 $QUIET origin "$VERSION:refs/remotes/origin/$VERSION"
 		must git -c advice.detachedHead=false checkout $QUIET -B "$VERSION" "origin/$VERSION"
 	fi
 	local commit; commit=$(git rev-parse --short HEAD) || die "git rev-parse --short HEAD [$?]"
 	say "Done. Now at: $commit"
-	[[ $SUBMODULES ]] && {
+	if [[ $sdk_commit ]]; then
+		must innermost_subpath_with_file .gitmodules "$PWD/$sdk_subdir"
+		(
+		must cd "$R1"
+		if [[ ! -e $R2/.git ]]; then
+			must git submodule update $QUIET --init -- "$R2"
+		fi
+		must cd "$R2"
+		_git_checkout_commit "$sdk_commit" "$QUIET"
+		) || exit
+	elif [[ $SUBMODULES ]]; then
 		local SUB_PATH
 		for SUB_PATH in $SUBMODULES; do
 			must innermost_subpath_with_file .gitmodules $PWD/$SUB_PATH
@@ -91,7 +124,7 @@ git_clone_for() { # USER REPO DIR [VERSION]
 			say "Done. Now at: $commit"
 			) || exit
 		done
-	}
+	fi
 	exit 0
 	)
 	local ret=$?

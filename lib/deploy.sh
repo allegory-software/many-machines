@@ -215,16 +215,23 @@ deploy_stop_app() { deploy_stop_app_service; }
 deploy_restart_app() { deploy_restart_app_service; }
 
 deploy_restore_app() { # TIMESTAMP
-	checkvars DEPLOY REPO APP APP_SUBDIR
+	checkvars DEPLOY REPO APP APP_SUBDIR SDK_SUBDIR?
 	local timestamp=$1 dir=/home/$DEPLOY/app
 	deploy_backups_dir "$APP_SUBDIR"
-	local file=$R1/$timestamp/files/app_commit
+	local files=$R1/$timestamp/files
+	local file=$files/app_commit
 	local commit
 	commit=$(run_as "$DEPLOY" 'cat --' "$file") || die "Cannot read backup commit: $file"
 	is_git_commit_hash "$commit" || die "Invalid backup commit: $file"
+	local sdk_commit=
+	if [[ $SDK_SUBDIR && $SDK_SUBDIR != . ]]; then
+		file=$files/sdk_commit
+		sdk_commit=$(run_as "$DEPLOY" 'cat --' "$file") || die "Cannot read SDK commit: $file"
+		is_git_commit_hash "$sdk_commit" || die "Invalid SDK commit: $file"
+	fi
 
 	must deploy_stop_app
-	git_clone_for "$DEPLOY" "$REPO" "$dir" "$commit"
+	git_clone_for "$DEPLOY" "$REPO" "$dir" "$commit" "$SDK_SUBDIR" "$sdk_commit"
 	app restore "$timestamp"
 	must deploy_start_app
 }

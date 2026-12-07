@@ -58,6 +58,7 @@ save_backup_due() {
 
 if [[ -e $ts ]]; then
 	save_backup_due || exit
+	sync -f . || exit
 	printf "%s\n" "MM_BACKUP_EXISTS" >&2
 	exit 1
 fi
@@ -89,7 +90,8 @@ stage=$ts~$$
 trap "rm -rf $stage" EXIT
 rsync --server $flags --munge-links ${latest:+--link-dest=../$latest} . $stage/ || exit
 mv -T $stage $ts || exit
-save_backup_due
+save_backup_due || exit
+sync -f .
 ' /home/mm_backup/push root 755
 }
 
