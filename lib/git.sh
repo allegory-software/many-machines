@@ -38,9 +38,15 @@ git_config_user() { # email name
 	must git config --global user.name "$2"
 }
 
+is_git_commit_hash() {
+	[[ $1 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+}
+
 git_clone_for() { # USER REPO DIR [VERSION]
 	local USER=$1 REPO=$2 DIR=$3 VERSION=${4:-master}
 	checkvars USER REPO DIR
+	local is_commit=
+	is_git_commit_hash "$VERSION" && is_commit=1
 	say "Pulling $DIR $VERSION from $REPO ..."
 	(
 	local QUIET; [[ $DEBUG ]] || QUIET=-q
@@ -50,6 +56,7 @@ git_clone_for() { # USER REPO DIR [VERSION]
 	if [[ -d .git ]]; then
 		local changes=$(git status --porcelain 2>/dev/null)
 		if [[ $changes && ! $FORCE_CHECKOUT ]]; then
+			[[ $is_commit ]] && die "$DIR has local changes. Cannot check out $VERSION."
 			say
 			say "${LIGHTRED}Skipping $DIR: has local changes (set FORCE_CHECKOUT=1 to overwrite)${ENDCOLOR}"
 			say
@@ -61,8 +68,15 @@ git_clone_for() { # USER REPO DIR [VERSION]
 	fi
 	run  git remote rm  origin 2>/dev/null
 	must git remote add origin $REPO
-	must git -c advice.objectNameWarning=false fetch --depth=1 $QUIET origin "$VERSION:refs/remotes/origin/$VERSION"
-	must git -c advice.detachedHead=false checkout $QUIET -B "$VERSION" "origin/$VERSION"
+	if [[ $is_commit ]]; then
+		if [[ $(git rev-parse --verify --quiet "$VERSION^{commit}") != "$VERSION" ]]; then
+			must git fetch --depth=1 $QUIET origin "$VERSION"
+		fi
+		must git checkout $QUIET --detach "$VERSION"
+	else
+		must git -c advice.objectNameWarning=false fetch --depth=1 $QUIET origin "$VERSION:refs/remotes/origin/$VERSION"
+		must git -c advice.detachedHead=false checkout $QUIET -B "$VERSION" "origin/$VERSION"
+	fi
 	local commit; commit=$(git rev-parse --short HEAD) || die "git rev-parse --short HEAD [$?]"
 	say "Done. Now at: $commit"
 	[[ $SUBMODULES ]] && {

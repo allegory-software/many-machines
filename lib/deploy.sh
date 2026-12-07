@@ -214,6 +214,21 @@ deploy_start_app() { deploy_start_app_service; }
 deploy_stop_app() { deploy_stop_app_service; }
 deploy_restart_app() { deploy_restart_app_service; }
 
+deploy_restore_app() { # TIMESTAMP
+	checkvars DEPLOY REPO APP APP_SUBDIR
+	local timestamp=$1 dir=/home/$DEPLOY/app
+	deploy_backups_dir "$APP_SUBDIR"
+	local file=$R1/$timestamp/files/app_commit
+	local commit
+	commit=$(run_as "$DEPLOY" 'cat --' "$file") || die "Cannot read backup commit: $file"
+	is_git_commit_hash "$commit" || die "Invalid backup commit: $file"
+
+	must deploy_stop_app
+	git_clone_for "$DEPLOY" "$REPO" "$dir" "$commit"
+	app restore "$timestamp"
+	must deploy_start_app
+}
+
 get_APP_STATUS() {
 	deploy_is_running_app && \
 		echo ${LIGHTGRAY}up$ENDCOLOR || \

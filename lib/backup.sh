@@ -1,5 +1,17 @@
 # backup lib: backup account that deploys push their backups to, and their keys.
 
+is_backup_timestamp() {
+	[[ $1 =~ ^[0-9]{4}(-[0-9]{2}){5}$ ]]
+}
+
+check_backup_timestamp() {
+	is_backup_timestamp "$1" || die "Expected a backup timestamp (yyyy-mm-dd-hh-mm-ss)"
+}
+
+deploy_backups_dir() { # DEPLOY= APP_SUBDIR -> R1
+	R1=/home/$DEPLOY/app/$1/var/backups
+}
+
 # backup account module ------------------------------------------------------
 
 install_backup_user() {
@@ -13,6 +25,7 @@ install_backup_user() {
 	# time. Delete backups older than the minimum retention age while over quota,
 	# link unchanged files to the latest backup, and publish with an atomic rename.
 	save '#!/bin/bash
+'"$(declare -f is_backup_timestamp)"'
 quota_kb='$(( BACKUP_QUOTA_GB * 1024 * 1024 ))'
 cd /home/mm_backup/$1 || exit 1
 read -r command server args <<< "$SSH_ORIGINAL_COMMAND"
@@ -27,10 +40,9 @@ if [[ $server == --next-backup-due=* ]]; then
 fi
 read -r flags dot dir more <<< "$args"
 ts=${dir%/}
-ts_re="^[0-9]{4}(-[0-9]{2}){5}$"
 flags_re="^-[crltz]+e\.[a-zA-Z]+$"
 if [[ $command != rsync || $server != --server || $dot != . || $more \
-	|| ! $flags =~ $flags_re || ! $ts =~ $ts_re ]]
+	|| ! $flags =~ $flags_re ]] || ! is_backup_timestamp "$ts"
 then
 	printf "%s\n" "Only rsync push into a timestamp dir is allowed." >&2
 	exit 1
@@ -54,7 +66,7 @@ shopt -s nullglob
 backups=()
 for d in */; do
 	d=${d%/}
-	[[ $d =~ $ts_re ]] && backups+=($d)
+	is_backup_timestamp "$d" && backups+=($d)
 done
 
 min_ts=$(date -u -d '"$retention_age"' +%Y-%m-%d-%H-%M-%S)
@@ -173,9 +185,10 @@ Host $backup_machine
 
 # backup import ---------------------------------------------------------------
 
-_backup_import_mkdir() { # VAR_DIR STAGE
-	[[ -d $1 ]] || die "Deploy var directory not found: $1"
-	must run_as "$DEPLOY" 'mkdir -p --' "$1/backups"
+_backup_import_mkdir() { # BACKUPS_DIR STAGE
+	local var_dir=${1%/*}
+	[[ -d $var_dir ]] || die "Deploy var directory not found: $var_dir"
+	must run_as "$DEPLOY" 'mkdir -p --' "$1"
 	must mkdir -m 700 -- "$2"
 }
 
@@ -189,13 +202,13 @@ _backup_import_publish() { # STAGE DEST
 
 backup_import() { # DEPLOY= MACHINE= BACKUP_MACHINE TIMESTAMP
 	local backup_machine=$1 timestamp=$2
-	local ts_re='^[0-9]{4}(-[0-9]{2}){5}$'
-	[[ $timestamp =~ $ts_re ]] || die "Expected a backup timestamp (yyyy-mm-dd-hh-mm-ss)"
+	check_backup_timestamp "$timestamp"
 	checkvars DEPLOY MACHINE
 	check_machine "$backup_machine"
-	md_var app_subdir .; local var_dir=/home/$DEPLOY/app/$R1/var
+	md_var app_subdir .
+	deploy_backups_dir "$R1"; local backups_dir=$R1
 	local src_dir=/home/mm_backup/$DEPLOY/$timestamp
-	local dest=$var_dir/backups/$timestamp
+	local dest=$backups_dir/$timestamp
 	if [[ $DRY ]]; then
 		say "DRY: import $backup_machine:$src_dir to $MACHINE:$dest"
 		return
@@ -232,15 +245,27 @@ backup_import() { # DEPLOY= MACHINE= BACKUP_MACHINE TIMESTAMP
 		local base_file=$files/base
 		[[ -f $base_file && ! -L $base_file ]] || die "Incremental backup base missing"
 		local base=$(<"$base_file")
-		[[ $base =~ $ts_re ]] || die "Invalid incremental backup base: $base"
+		is_backup_timestamp "$base" || die "Invalid incremental backup base: $base"
 	fi
 
 	local dst_stage=$dest~import-${stage##*.}
-	FUNCS=_backup_import_mkdir must ssh_script _backup_import_mkdir "$var_dir" "$dst_stage"
+	FUNCS=_backup_import_mkdir must ssh_script _backup_import_mkdir "$backups_dir" "$dst_stage"
 	on_exit ssh_script 'rm -rf --' "$dst_stage"
 	DST_MACHINE=$MACHINE SRC_DIR=$stage/./files DST_DIR=$dst_stage/ \
 		DST_USER=$DEPLOY NODELETE=1 rsync_dir
 	FUNCS=_backup_import_publish must ssh_script _backup_import_publish "$dst_stage" "$dest"
 	trap - EXIT
 	must rm -rf -- "$stage"
+}
+
+backup_restore() { # DEPLOY= MACHINE= TIMESTAMP [BACKUP_MACHINE]
+	local timestamp=$1 backup_machine=$2
+	[[ $backup_machine ]] && check_machine "$backup_machine"
+	check_backup_timestamp "$timestamp"
+
+	must dry md_ssh_script app backup full
+	if [[ $backup_machine ]]; then
+		must backup_import "$backup_machine" "$timestamp"
+	fi
+	must dry md_ssh_script deploy_restore_app "$timestamp"
 }

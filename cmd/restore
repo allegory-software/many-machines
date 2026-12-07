@@ -1,0 +1,5 @@
+#!/bin/bash
+# BACKUP ; TIMESTAMP [BACKUP_MACHINE] ; restore app data and check out its saved commit
+. mmlib
+
+NOALL=1 each_deploy backup_restore "$@"
