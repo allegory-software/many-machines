@@ -401,6 +401,20 @@ probe_ssl_expired() {
 	done
 }
 
+probe_backup_due() {
+	local file deploy due overdue
+	for file in /home/mm_backup/*/next_backup_due; do
+		[[ -f $file && ! -L $file ]] || continue
+		IFS= read -r due < "$file" || continue
+		[[ $due =~ ^[1-9][0-9]{0,11}$ ]] || continue
+		deploy=${file%/next_backup_due}
+		deploy=${deploy##*/}
+		overdue=$((T - due))
+		((overdue < 0)) && overdue=0
+		K=backup-due-$deploy V=$overdue MIN=0 MAX=0 HI=3600 log
+	done
+}
+
 probe_forced_reboot() {
 	local btime_file=.boot_time
 	local btime=$(awk '/^btime / {print $2}' /proc/stat)
@@ -455,6 +469,7 @@ while [[ ! $STOP ]]; do
 	probe_forced_reboot
 	probe_ups
 	probe_disks
+	probe_backup_due
 	every 60 && probe_smart
 	every 60 && probe_reboot_required
 	every 60 && probe_ssl_expired

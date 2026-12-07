@@ -9,24 +9,43 @@ install_backup_user() {
 	user_create mm_backup
 	HOME=/home/mm_backup USER=mm_backup ssh_mk_config_dir
 	must touch /home/mm_backup/.ssh/authorized_keys
-	# forced command of each deploy's key: accepts only an rsync push into a new
-	# timestamp dir of the deploy, deletes backups older than the minimum retention
-	# age while the deploy is over quota, links unchanged files to the deploy's
-	# latest backup, and publishes the backup with an atomic rename.
+	# Accept rsync pushes into new timestamp dirs, with an optional backup due
+	# time. Delete backups older than the minimum retention age while over quota,
+	# link unchanged files to the latest backup, and publish with an atomic rename.
 	save '#!/bin/bash
 quota_kb='$(( BACKUP_QUOTA_GB * 1024 * 1024 ))'
 cd /home/mm_backup/$1 || exit 1
-read -r rsync server flags dot dir more <<< "$SSH_ORIGINAL_COMMAND"
+read -r command server args <<< "$SSH_ORIGINAL_COMMAND"
+due=
+if [[ $server == --next-backup-due=* ]]; then
+	due=${server#--next-backup-due=}
+	if [[ ! $due =~ ^[1-9][0-9]{0,11}$ ]]; then
+		printf "%s\n" "Expected a Unix timestamp in --next-backup-due." >&2
+		exit 1
+	fi
+	read -r server args <<< "$args"
+fi
+read -r flags dot dir more <<< "$args"
 ts=${dir%/}
 ts_re="^[0-9]{4}(-[0-9]{2}){5}$"
 flags_re="^-[crltz]+e\.[a-zA-Z]+$"
-if [[ $rsync != rsync || $server != --server || $dot != . || $more \
+if [[ $command != rsync || $server != --server || $dot != . || $more \
 	|| ! $flags =~ $flags_re || ! $ts =~ $ts_re ]]
 then
 	printf "%s\n" "Only rsync push into a timestamp dir is allowed." >&2
 	exit 1
 fi
+
+save_backup_due() {
+	[[ $due ]] || return 0
+	local file
+	file=$(mktemp next_backup_due.XXXXXXXX) || return 1
+	trap "rm -f -- $file" EXIT
+	printf "%s\n" "$due" > "$file" && mv -fT -- "$file" next_backup_due
+}
+
 if [[ -e $ts ]]; then
+	save_backup_due || exit
 	printf "%s\n" "MM_BACKUP_EXISTS" >&2
 	exit 1
 fi
@@ -57,7 +76,8 @@ latest=
 stage=$ts~$$
 trap "rm -rf $stage" EXIT
 rsync --server $flags --munge-links ${latest:+--link-dest=../$latest} . $stage/ || exit
-mv -T $stage $ts
+mv -T $stage $ts || exit
+save_backup_due
 ' /home/mm_backup/push root 755
 }
 
