@@ -72,9 +72,6 @@ install_mon() {
 		MAXT_RAM
 		MIN_FREE_DISK_MB
 		UPS_VA
-		MON_RESTIC_URL
-		MON_RESTIC_KEY_ID
-		MON_RESTIC_KEY
 		MON_BACKUP_MAX_AGE_HOURS
 	"
 	save "$R1" /root/mon/mon.conf
@@ -114,6 +111,25 @@ WantedBy=multi-user.target
 	systemctl daemon-reload
 	service_enable_and_start mm-mon.service
 	service_restart mm-mon.service
+}
+
+# save the deploys whose restic repos are in mon_restic_repos, with each repo's
+# url and key, for mon's backup age probe. Deploy vars are only available here.
+postinstall_mon() {
+	DEPLOY= md_var mon_restic_repos; local repos=" $R1 "
+	active_deploys; local deploys=$R1
+	local s= deploy repo url key_id key
+	for deploy in $deploys; do
+		DEPLOY=$deploy md_var backup_restic_repos || continue
+		for repo in $R1; do
+			[[ $repos == *" $repo "* ]] || continue
+			DEPLOY=$deploy must md_var backup_restic_${repo}_repo;   url=$R1
+			DEPLOY=$deploy must md_var backup_restic_${repo}_key_id; key_id=$R1
+			DEPLOY=$deploy must md_var backup_restic_${repo}_key;    key=$R1
+			s+="$deploy $repo $url $key_id $key"$'\n'
+		done
+	done
+	ssh_save "$s" /root/mon/restic.conf
 }
 
 uninstall_mon() {

@@ -419,27 +419,25 @@ probe_backup_age() {
 	done
 }
 
-# the age of the newest snapshot in each deploy's restic repo in the bucket.
+# the age of the newest snapshot in the restic repo of each deploy listed in
+# restic.conf, which `mm install mon` writes as: DEPLOY REPO URL KEY_ID KEY.
 probe_backup_age_restic() {
-	[[ $MON_RESTIC_URL && $MON_BACKUP_MAX_AGE_HOURS ]] || return 0
-	local url=${MON_RESTIC_URL#s3:https://} # host/bucket[/path]
-	local host=${url%%/*}
-	local region=${host#s3.}; region=${region%%.*}
-	local bucket=${url#*/}; bucket=${bucket%%/*}
-	local path=${url#*/$bucket}; path=${path#/}; path=${path:+$path/}
-	local -a list=(curl -sfS --aws-sigv4 aws:amz:$region:s3
-		--user "$MON_RESTIC_KEY_ID:$MON_RESTIC_KEY"
-		-G https://$host/$bucket -d list-type=2)
-	local s repo newest token t deploy
-	s=$("${list[@]}" -d delimiter=/ --data-urlencode "prefix=$path") || return 0
-	for repo in $(grep -o '<Prefix>[^<]*/<' <<< "$s"); do
-		repo=${repo#<Prefix>}; repo=${repo%<} # path/deploy/
-		[[ $repo != "$path" ]] || continue # the listed prefix itself
+	[[ -f restic.conf && $MON_BACKUP_MAX_AGE_HOURS ]] || return 0
+	local deploy repo url key_id key host region bucket path s newest token t
+	while read -r deploy repo url key_id key; do
+		url=${url#s3:https://} # host/bucket[/path]
+		host=${url%%/*}
+		region=${host#s3.}; region=${region%%.*}
+		bucket=${url#*/}; bucket=${bucket%%/*}
+		path=${url#*/$bucket}; path=${path#/}; path=${path:+$path/}
+		local -a list=(curl -sfS --aws-sigv4 aws:amz:$region:s3
+			--user "$key_id:$key" -G https://$host/$bucket -d list-type=2
+			--data-urlencode "prefix=$path$deploy/snapshots/")
 		newest=
 		token=
 		while true; do
-			s=$("${list[@]}" --data-urlencode "prefix=${repo}snapshots/" \
-				${token:+--data-urlencode "continuation-token=$token"}) || continue 2
+			s=$("${list[@]}" ${token:+--data-urlencode "continuation-token=$token"}) \
+				|| continue 2
 			for t in $(grep -o '<LastModified>[^<]*' <<< "$s"); do
 				t=${t##*>}
 				[[ $t > $newest ]] && newest=$t
@@ -448,10 +446,9 @@ probe_backup_age_restic() {
 			token=$(grep -o '<NextContinuationToken>[^<]*' <<< "$s"); token=${token##*>}
 		done
 		[[ $newest ]] || continue
-		deploy=${repo%/}; deploy=${deploy##*/}
-		K=backup-age-restic-$deploy V=$((T - $(date -d "$newest" +%s))) \
+		K=backup-age-restic-$repo-$deploy V=$((T - $(date -d "$newest" +%s))) \
 			MIN=0 MAX=0 HI=$((MON_BACKUP_MAX_AGE_HOURS * 3600)) log
-	done
+	done < restic.conf
 }
 
 probe_forced_reboot() {
