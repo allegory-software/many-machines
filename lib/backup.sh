@@ -245,7 +245,7 @@ backup_import() { # DEPLOY= MACHINE= BACKUP_MACHINE TIMESTAMP
 	local dst_stage=$dest~import
 	AS_DEPLOY=1 must ssh_script 'mkdir -p -m 700 --' "$dst_stage"
 	DST_MACHINE=$MACHINE SRC_DIR=$stage/./files DST_DIR=$dst_stage/ \
-		LINK_DIR=${newer:+../$newer} DST_USER=$DEPLOY NODELETE=1 rsync_dir
+		LINK_DIR=${newer:+../$newer} DST_USER=$DEPLOY NODELETE=1 NOPERMS=1 rsync_dir
 	AS_DEPLOY=1 must ssh_script 'mv -T --' "$dst_stage" "$dest"
 }
 
