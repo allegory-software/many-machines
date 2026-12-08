@@ -72,6 +72,10 @@ install_mon() {
 		MAXT_RAM
 		MIN_FREE_DISK_MB
 		UPS_VA
+		MON_RESTIC_URL
+		MON_RESTIC_KEY_ID
+		MON_RESTIC_KEY
+		MON_BACKUP_MAX_AGE_HOURS
 	"
 	save "$R1" /root/mon/mon.conf
 

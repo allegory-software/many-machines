@@ -23,30 +23,20 @@ install_backup_user() {
 	user_create mm_backup
 	HOME=/home/mm_backup USER=mm_backup ssh_mk_config_dir
 	must touch /home/mm_backup/.ssh/authorized_keys
-	# Accept rsync pushes into new timestamp dirs, with an optional backup due
-	# time. Delete backups older than the minimum retention age while over quota,
-	# link unchanged files to the latest backup, and publish with an atomic rename.
+	# Accept rsync pushes into new timestamp dirs. Delete backups older than the
+	# minimum retention age while over quota, link unchanged files to the latest
+	# backup, and publish with an atomic rename.
 	save '#!/bin/bash
 '"$(declare -f is_backup_timestamp)"'
 quota_kb='$(( BACKUP_QUOTA_GB * 1024 * 1024 ))'
 cd /home/mm_backup/$1 || exit 1
 read -r command server args <<< "$SSH_ORIGINAL_COMMAND"
-due=
-if [[ $server == --next-backup-due=* ]]; then
-	due=${server#--next-backup-due=}
-	read -r server args <<< "$args"
-fi
 read -r flags dot dir more <<< "$args"
 ts=${dir%/}
 [[ $command == rsync && $server == --server && $dot == . && ! $more \
 	&& $flags =~ ^-[rltz]+e\.[a-zA-Z]+$ ]] && is_backup_timestamp "$ts" || exit 1
 
-save_backup_due() {
-	[[ ! $due ]] || printf "%s\n" "$due" > next_backup_due
-}
-
 if [[ -e $ts ]]; then
-	save_backup_due || exit
 	printf "%s\n" "MM_BACKUP_EXISTS" >&2
 	exit 1
 fi
@@ -78,7 +68,6 @@ stage=$ts~$$
 trap "rm -rf $stage" EXIT
 rsync --server $flags --munge-links ${latest:+--link-dest=../$latest} . $stage/ || exit
 mv -T $stage $ts || exit
-save_backup_due || exit
 sync -f .
 ' /home/mm_backup/push root 755
 }
@@ -221,6 +210,18 @@ backup_restic() { # DEPLOY= REPO RESTIC_ARGS...
 	must md_var backup_restic_${repo}_password;  local password=$R1
 	RESTIC_REPOSITORY=$url/$DEPLOY RESTIC_PASSWORD=$password \
 		AWS_ACCESS_KEY_ID=$key_id AWS_SECRET_ACCESS_KEY=$key restic "$@"
+}
+
+backup_restic_prune() { # DEPLOY= DAYS
+	local days=$1
+	checkvars days
+	md_var backup_restic_repos
+	local repo
+	for repo in $R1; do
+		# each backup has its own path, so restic's default grouping by path
+		# would make every snapshot the newest of its group and keep them all.
+		must backup_restic $repo forget --group-by '' --keep-within ${days}d --prune
+	done
 }
 
 # backup import ---------------------------------------------------------------

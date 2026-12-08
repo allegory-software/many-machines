@@ -1,0 +1,5 @@
+#!/bin/bash
+# BACKUP ; DAYS ; delete restic snapshots older than DAYS days
+. mmlib
+
+NOALL=1 each_deploy backup_restic_prune "$@"

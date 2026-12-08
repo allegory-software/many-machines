@@ -401,17 +401,56 @@ probe_ssl_expired() {
 	done
 }
 
-probe_backup_due() {
-	local file deploy due overdue
-	for file in /home/mm_backup/*/next_backup_due; do
-		[[ -f $file && ! -L $file ]] || continue
-		IFS= read -r due < "$file" || continue
-		[[ $due =~ ^[1-9][0-9]{0,11}$ ]] || continue
-		deploy=${file%/next_backup_due}
-		deploy=${deploy##*/}
-		overdue=$((T - due))
-		((overdue < 0)) && overdue=0
-		K=backup-due-$deploy V=$overdue MIN=0 MAX=0 HI=3600 log
+# the age of the newest backup of each deploy pushed to this backup machine.
+probe_backup_age() {
+	[[ $MON_BACKUP_MAX_AGE_HOURS ]] || return 0
+	local dir d newest deploy
+	for dir in /home/mm_backup/*/; do
+		newest=
+		for d in "$dir"*/; do # sorted, so the last timestamp is the newest
+			d=${d%/}; d=${d##*/}
+			[[ $d =~ ^[0-9]{4}(-[0-9]{2}){5}$ ]] && newest=$d
+		done
+		[[ $newest ]] || continue
+		deploy=${dir%/}; deploy=${deploy##*/}
+		newest=$(date -u -d "${newest:0:10} ${newest:11:2}:${newest:14:2}:${newest:17:2}" +%s)
+		K=backup-age-$deploy V=$((T - newest)) \
+			MIN=0 MAX=0 HI=$((MON_BACKUP_MAX_AGE_HOURS * 3600)) log
+	done
+}
+
+# the age of the newest snapshot in each deploy's restic repo in the bucket.
+probe_backup_age_restic() {
+	[[ $MON_RESTIC_URL && $MON_BACKUP_MAX_AGE_HOURS ]] || return 0
+	local url=${MON_RESTIC_URL#s3:https://} # host/bucket[/path]
+	local host=${url%%/*}
+	local region=${host#s3.}; region=${region%%.*}
+	local bucket=${url#*/}; bucket=${bucket%%/*}
+	local path=${url#*/$bucket}; path=${path#/}; path=${path:+$path/}
+	local -a list=(curl -sfS --aws-sigv4 aws:amz:$region:s3
+		--user "$MON_RESTIC_KEY_ID:$MON_RESTIC_KEY"
+		-G https://$host/$bucket -d list-type=2)
+	local s repo newest token t deploy
+	s=$("${list[@]}" -d delimiter=/ --data-urlencode "prefix=$path") || return 0
+	for repo in $(grep -o '<Prefix>[^<]*/<' <<< "$s"); do
+		repo=${repo#<Prefix>}; repo=${repo%<} # path/deploy/
+		[[ $repo != "$path" ]] || continue # the listed prefix itself
+		newest=
+		token=
+		while true; do
+			s=$("${list[@]}" --data-urlencode "prefix=${repo}snapshots/" \
+				${token:+--data-urlencode "continuation-token=$token"}) || continue 2
+			for t in $(grep -o '<LastModified>[^<]*' <<< "$s"); do
+				t=${t##*>}
+				[[ $t > $newest ]] && newest=$t
+			done
+			[[ $s == *'<IsTruncated>true</IsTruncated>'* ]] || break
+			token=$(grep -o '<NextContinuationToken>[^<]*' <<< "$s"); token=${token##*>}
+		done
+		[[ $newest ]] || continue
+		deploy=${repo%/}; deploy=${deploy##*/}
+		K=backup-age-restic-$deploy V=$((T - $(date -d "$newest" +%s))) \
+			MIN=0 MAX=0 HI=$((MON_BACKUP_MAX_AGE_HOURS * 3600)) log
 	done
 }
 
@@ -469,7 +508,8 @@ while [[ ! $STOP ]]; do
 	probe_forced_reboot
 	probe_ups
 	probe_disks
-	probe_backup_due
+	probe_backup_age
+	every 60 && probe_backup_age_restic
 	every 60 && probe_smart
 	every 60 && probe_reboot_required
 	every 60 && probe_ssl_expired
