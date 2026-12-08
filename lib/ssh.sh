@@ -256,7 +256,7 @@ ssh_pubkey_remove() { _ssh_pubkey_do _ssh_pubkey_remove "$@"; }
 # rsync ----------------------------------------------------------------------
 
 # SRC_DIR= [FILE_LIST_FILE=] [FILE_LIST=] [DST_DIR=] [SRC_MACHINE=] [DST_MACHINE=] \
-#   [MOVE=1] [NODELETE=1] [LINK_DIR=] [DST_USER=] [DST_GROUP=] \
+#   [MOVE=1] [NODELETE=1] [NOPERMS=1] [LINK_DIR=] [DST_USER=] [DST_GROUP=] \
 #   [PROGRESS=1] [DRY=1] [VERBOSE=1] rsync_dir
 rsync_dir() {
 	local SRC=$SRC_DIR
@@ -290,7 +290,7 @@ rsync_dir() {
 
 	# NOTE: use `foo/bar/./baz/qux` dot syntax to end up with `$DST_DIR/baz/qux` !
 	R1=("${R2[@]}" rsync
-		--recursive --relative --links --perms --times --devices --specials --hard-links --timeout=5
+		--recursive --relative --links --times --devices --specials --hard-links --timeout=5
 		--ignore-missing-args
 		${PROGRESS:+--info=progress2}
 		${LINK_DIR:+--link-dest="$LINK_DIR"}
@@ -301,6 +301,7 @@ rsync_dir() {
 		${VERBOSE:+-v}
 	)
 	[[ $FILE_LIST ]] && R1+=()
+	[[ $NOPERMS ]] || R1+=(--perms)
 	[[ $NODELETE ]] || R1+=(--delete)
 	[[ $ssh_cmd ]] && R1+=(-e "${ssh_cmd[*]}")
 	if [[ $FILE_LIST ]]; then
