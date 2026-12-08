@@ -64,7 +64,7 @@ ssh_script() { # [AS_USER=] [AS_DEPLOY=1 DEPLOY=] [MM_LIBS="lib1 ..."] MACHINE= 
 	checkvars MACHINE SCRIPT-
 	quote_args "$@"; local ARGS="${R1[*]}"
 	[[ $FUNCS ]] && local FUNCS=$(declare -f $FUNCS)
-	local VARNAMES="DEBUG VERBOSE DRY MACHINE DEPLOY MM_LIBS $VARS"
+	local VARNAMES="DEBUG VERBOSE DRY FORCE_CHECKOUT MACHINE DEPLOY MM_LIBS $VARS"
 	local VARS=$(declare -p $VARNAMES 2>/dev/null)
 	[[ $MD_VARS ]] && { NO_PRIVATE_VARS=1 md_vars; VARS+=$'\n'"${R1[*]}"; }
 	debug "-------------------------------------------------------"

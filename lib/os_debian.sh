@@ -335,8 +335,9 @@ install_unattended_upgrades() {
 	[[ -f $uu_file.disabled ]] || mv_file $uu_file $uu_file.disabled
 
 	save "\
-Unattended-Upgrade::Allowed-Origins {
-	\"${distro_id}:${distro_codename}-security\";
+Unattended-Upgrade::Origins-Pattern {
+	\"origin=Debian,codename=\${distro_codename}-security,label=Debian-Security\";
+};
 " $uu_file
 
 	save "\

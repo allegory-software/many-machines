@@ -1,5 +1,10 @@
 #!/bin/bash
-# DEPLOY ;; (re)install a deployment (mmd install all)
+# DEPLOY ; [--restore TIMESTAMP BACKUP_MACHINE] ; (re)install a deployment
 . mmlib
 
-NOALL=1 each_deploy md_install all
+if [[ $1 == --restore ]]; then
+	RESTORE_TIMESTAMP=$2
+	RESTORE_BACKUP_MACHINE=$3
+	checkvars RESTORE_TIMESTAMP
+fi
+VARS="RESTORE_TIMESTAMP $VARS" NOALL=1 each_deploy md_install all

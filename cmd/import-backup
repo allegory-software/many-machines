@@ -2,5 +2,4 @@
 # BACKUP ; BACKUP_MACHINE TIMESTAMP ; import an app backup into the deploy
 . mmlib
 
-[[ $# == 2 ]] || die "Usage: mmd DEPLOY import-backup BACKUP_MACHINE TIMESTAMP"
 NOALL=1 each_deploy backup_import "$@"

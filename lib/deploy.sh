@@ -21,12 +21,6 @@ _deploy_version() {
 	popd
 }
 deploy_version_app() { _deploy_version app; }
-deploy_version_sdk() {
-	checkvars SDK_SUBDIR?
-	if [[ $SDK_SUBDIR ]]; then
-		_deploy_version app/$SDK_SUBDIR
-	fi
-}
 
 get_APP_WANT() {
 	checkvars REPO APP_VERSION
@@ -35,7 +29,6 @@ get_APP_WANT() {
 }
 
 get_APP_DEPL() { deploy_version_app; }
-get_SDK_DEPL() { deploy_version_sdk; }
 
 get_APP_LATEST() {
 	[[ `get_APP_WANT` == `get_APP_DEPL` ]] && \
@@ -214,8 +207,8 @@ deploy_start_app() { deploy_start_app_service; }
 deploy_stop_app() { deploy_stop_app_service; }
 deploy_restart_app() { deploy_restart_app_service; }
 
-deploy_restore_app() { # TIMESTAMP
-	checkvars DEPLOY REPO APP APP_SUBDIR SDK_SUBDIR?
+deploy_checkout_backup_commits() { # TIMESTAMP
+	checkvars DEPLOY REPO APP APP_SUBDIR
 	local timestamp=$1 dir=/home/$DEPLOY/app
 	deploy_backups_dir "$APP_SUBDIR"
 	local files=$R1/$timestamp/files
@@ -223,16 +216,14 @@ deploy_restore_app() { # TIMESTAMP
 	local commit
 	commit=$(run_as "$DEPLOY" 'cat --' "$file") || die "Cannot read backup commit: $file"
 	is_git_commit_hash "$commit" || die "Invalid backup commit: $file"
-	local sdk_commit=
-	if [[ $SDK_SUBDIR && $SDK_SUBDIR != . ]]; then
-		file=$files/sdk_commit
-		sdk_commit=$(run_as "$DEPLOY" 'cat --' "$file") || die "Cannot read SDK commit: $file"
-		is_git_commit_hash "$sdk_commit" || die "Invalid SDK commit: $file"
-	fi
 
 	must deploy_stop_app
-	git_clone_for "$DEPLOY" "$REPO" "$dir" "$commit" "$SDK_SUBDIR" "$sdk_commit"
-	app restore "$timestamp"
+	git_clone_for "$DEPLOY" "$REPO" "$dir" "$commit"
+}
+
+deploy_restore_app() { # TIMESTAMP
+	deploy_checkout_backup_commits "$1"
+	app restore "$1"
 	must deploy_start_app
 }
 
@@ -242,18 +233,29 @@ get_APP_STATUS() {
 		echo ${LIGHTRED}DOWN!$ENDCOLOR
 }
 
-deploy_install_app() {
-	checkvars DEPLOY REPO APP APP_VERSION APP_SUBDIR SDK_SUBDIR?
-	(deploy_stop_app)
-	if [[ $FAST && $SDK_SUBDIR && $SDK_SUBDIR != . ]]; then
-		local SUBMODULES=$SDK_SUBDIR # SDK submodule path
+deploy_preinstall_app() { # [RESTORE_TIMESTAMP= RESTORE_BACKUP_MACHINE=]
+	if [[ $RESTORE_TIMESTAMP ]]; then
+		ssh_script "[[ ! -d /home/$DEPLOY/app/.git ]]" \
+			|| die "Deploy already installed. Use \`mmd $DEPLOY restore\` instead."
+		must backup_import "$RESTORE_BACKUP_MACHINE" "$RESTORE_TIMESTAMP"
 	fi
-	git_clone_for $DEPLOY $REPO /home/$DEPLOY/app "$APP_VERSION"
+}
+
+deploy_install_app() { # [RESTORE_TIMESTAMP=]
+	checkvars DEPLOY REPO APP APP_VERSION APP_SUBDIR
+	if [[ $RESTORE_TIMESTAMP ]]; then
+		deploy_checkout_backup_commits "$RESTORE_TIMESTAMP"
+	else
+		(deploy_stop_app)
+		git_clone_for $DEPLOY $REPO /home/$DEPLOY/app "$APP_VERSION"
+	fi
 	deploy_gen_conf
-	[[ ! $FAST ]] && {
+	if [[ $RESTORE_TIMESTAMP ]]; then
+		app restore "$RESTORE_TIMESTAMP"
+	elif [[ ! $FAST ]]; then
 		say "Installing $APP ..."
 		must app install forealz
-	}
+	fi
 	each_deploy_app_service service_enable_and_start
 }
 
