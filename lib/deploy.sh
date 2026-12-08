@@ -313,6 +313,8 @@ ${DEFAULT_COUNTRY:+default_country = '$DEFAULT_COUNTRY'}
 
 ${BACKUP_MACHINES:+backup_machines = '$BACKUP_MACHINES'}
 ${BACKUP_ENCRYPT_KEY:+backup_encrypt_key = '$BACKUP_ENCRYPT_KEY'}
+${BACKUP_RESTIC_REPOS:+backup_restic_repos = '$BACKUP_RESTIC_REPOS'}
+$(backup_restic_conf)
 ${BACKUP_QUOTA_GB:+backup_quota_gb = $BACKUP_QUOTA_GB}
 ${BACKUP_MIN_RETENTION_DAYS:+backup_min_retention_days = $BACKUP_MIN_RETENTION_DAYS}
 ${BACKUP_INTERVAL_FULL_HOURS:+backup_interval_full_hours = $BACKUP_INTERVAL_FULL_HOURS}

@@ -1,4 +1,6 @@
-# backup lib: backup account that deploys push their backups to, and their keys.
+# backup lib:
+# - rsync-based backups to own vps machines.
+# - restic-based backups for backblaze.
 
 is_backup_timestamp() {
 	[[ $1 =~ ^[0-9]{4}(-[0-9]{2}){5}$ ]]
@@ -186,15 +188,50 @@ deploy_postinstall_backup() {
 	if md_var backup_machines && [[ $R1 ]]; then
 		backup_key_setup
 	fi
+	md_var backup_restic_repos
+	local repo
+	for repo in $R1; do
+		backup_restic $repo cat config > /dev/null 2>&1 || must backup_restic $repo init
+	done
+}
+
+# restic repos ----------------------------------------------------------------
+
+is_backup_restic_repo() { # DEPLOY= NAME
+	md_var backup_restic_repos
+	[[ " $R1 " == *" $1 "* ]]
+}
+
+# emit the app conf lines with the settings of each restic repo.
+backup_restic_conf() { # BACKUP_RESTIC_REPOS= BACKUP_RESTIC_<REPO>_<KEY>=...
+	local repo key var
+	for repo in $BACKUP_RESTIC_REPOS; do
+		for key in repo key_id key password; do
+			var=BACKUP_RESTIC_${repo^^}_${key^^}
+			printf "%s\n" "backup_restic_${repo}_$key = '${!var}'"
+		done
+	done
+}
+
+backup_restic() { # DEPLOY= REPO RESTIC_ARGS...
+	local repo=$1; shift
+	must md_var backup_restic_${repo}_repo;      local url=$R1
+	must md_var backup_restic_${repo}_rw_key_id; local key_id=$R1
+	must md_var backup_restic_${repo}_rw_key;    local key=$R1
+	must md_var backup_restic_${repo}_password;  local password=$R1
+	RESTIC_REPOSITORY=$url/$DEPLOY RESTIC_PASSWORD=$password \
+		AWS_ACCESS_KEY_ID=$key_id AWS_SECRET_ACCESS_KEY=$key restic "$@"
 }
 
 # backup import ---------------------------------------------------------------
 
-backup_import() { # DEPLOY= MACHINE= BACKUP_MACHINE TIMESTAMP
+backup_import() { # DEPLOY= MACHINE= BACKUP_MACHINE|RESTIC_REPO TIMESTAMP
 	local backup_machine=$1 timestamp=$2
 	check_backup_timestamp "$timestamp"
 	checkvars DEPLOY MACHINE
-	check_machine "$backup_machine"
+	local is_restic= # import from a restic repo instead of a backup machine
+	is_backup_restic_repo "$backup_machine" && is_restic=1
+	[[ $is_restic ]] || check_machine "$backup_machine"
 	md_var app_subdir .
 	deploy_backups_dir "$R1"; local backups_dir=$R1
 	local src_dir=/home/mm_backup/$DEPLOY/$timestamp
@@ -216,7 +253,11 @@ backup_import() { # DEPLOY= MACHINE= BACKUP_MACHINE TIMESTAMP
 	on_exit rm -rf -- "$stage"
 	local files=$stage/files
 	must mkdir -- "$files"
-	SRC_MACHINE=$backup_machine SRC_DIR=$src_dir/./. DST_DIR=$files NODELETE=1 rsync_dir
+	if [[ $is_restic ]]; then
+		must backup_restic $backup_machine restore latest --tag $timestamp --target $files
+	else
+		SRC_MACHINE=$backup_machine SRC_DIR=$src_dir/./. DST_DIR=$files NODELETE=1 rsync_dir
+	fi
 
 	local header
 	if IFS= read -r -N 21 header < "$files/db.mdbx" && [[ $header == age-encryption.org/v1 ]]; then
@@ -249,9 +290,11 @@ backup_import() { # DEPLOY= MACHINE= BACKUP_MACHINE TIMESTAMP
 	AS_DEPLOY=1 must ssh_script 'mv -T --' "$dst_stage" "$dest"
 }
 
-backup_restore() { # DEPLOY= MACHINE= TIMESTAMP [BACKUP_MACHINE]
+backup_restore() { # DEPLOY= MACHINE= TIMESTAMP [BACKUP_MACHINE|RESTIC_REPO]
 	local timestamp=$1 backup_machine=$2
-	[[ $backup_machine ]] && check_machine "$backup_machine"
+	if [[ $backup_machine ]] && ! is_backup_restic_repo "$backup_machine"; then
+		check_machine "$backup_machine"
+	fi
 	check_backup_timestamp "$timestamp"
 
 	must dry md_ssh_script app backup full
