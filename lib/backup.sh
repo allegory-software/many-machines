@@ -224,10 +224,29 @@ backup_restic_prune() { # DEPLOY= DAYS
 	done
 }
 
+# backup list -----------------------------------------------------------------
+
+backup_list() { # DEPLOY= MACHINE= [BACKUP_MACHINE|RESTIC_REPO]
+	local backup_machine=$1
+	checkvars DEPLOY MACHINE
+	if [[ ! $backup_machine ]]; then
+		must md_ssh_script app backup-ls
+	elif is_backup_restic_repo "$backup_machine"; then
+		must backup_restic $backup_machine snapshots
+	else
+		check_machine "$backup_machine"
+		MACHINE=$backup_machine must ssh_script '
+			for name in $(ls -- /home/mm_backup/$DEPLOY); do
+				is_backup_timestamp "$name" || continue
+				printf "%s\n" "$name"
+			done'
+	fi
+}
+
 # backup import ---------------------------------------------------------------
 
-backup_import() { # DEPLOY= MACHINE= BACKUP_MACHINE|RESTIC_REPO TIMESTAMP
-	local backup_machine=$1 timestamp=$2
+backup_import() { # DEPLOY= MACHINE= TIMESTAMP BACKUP_MACHINE|RESTIC_REPO
+	local timestamp=$1 backup_machine=$2
 	check_backup_timestamp "$timestamp"
 	checkvars DEPLOY MACHINE
 	local is_restic= # import from a restic repo instead of a backup machine
@@ -300,7 +319,7 @@ backup_restore() { # DEPLOY= MACHINE= TIMESTAMP [BACKUP_MACHINE|RESTIC_REPO]
 
 	must dry md_ssh_script app backup full
 	if [[ $backup_machine ]]; then
-		must backup_import "$backup_machine" "$timestamp"
+		must backup_import "$timestamp" "$backup_machine"
 	fi
 	must dry md_ssh_script deploy_restore_app "$timestamp"
 }

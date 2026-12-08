@@ -1,0 +1,5 @@
+#!/bin/bash
+# BACKUP ; [BACKUP_MACHINE|RESTIC_REPO] ; list app backups
+. mmlib
+
+NOALL=1 each_deploy backup_list "$@"

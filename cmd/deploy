@@ -1,5 +1,5 @@
 #!/bin/bash
-# DEPLOY ; [--restore TIMESTAMP BACKUP_MACHINE] ; (re)install a deployment
+# DEPLOY ; [--restore TIMESTAMP BACKUP_MACHINE|RESTIC_REPO] ; (re)install a deployment
 . mmlib
 
 if [[ $1 == --restore ]]; then

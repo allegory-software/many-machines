@@ -237,7 +237,7 @@ deploy_preinstall_app() { # [RESTORE_TIMESTAMP= RESTORE_BACKUP_MACHINE=]
 	if [[ $RESTORE_TIMESTAMP ]]; then
 		ssh_script "[[ ! -d /home/$DEPLOY/app/.git ]]" \
 			|| die "Deploy already installed. Use \`mmd $DEPLOY restore\` instead."
-		must backup_import "$RESTORE_BACKUP_MACHINE" "$RESTORE_TIMESTAMP"
+		must backup_import "$RESTORE_TIMESTAMP" "$RESTORE_BACKUP_MACHINE"
 	fi
 }
 

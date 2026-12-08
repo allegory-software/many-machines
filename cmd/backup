@@ -1,3 +1,3 @@
 #!/bin/bash
-# BACKUP ; [full|incremental [BASE_TIMESTAMP]] ; create and upload an app backup
+# BACKUP ; full|incremental [BASE_TIMESTAMP] ; create and upload an app backup
 exec mmd app backup "$@"

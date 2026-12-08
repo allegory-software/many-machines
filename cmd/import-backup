@@ -1,5 +1,0 @@
-#!/bin/bash
-# BACKUP ; BACKUP_MACHINE TIMESTAMP ; import an app backup into the deploy
-. mmlib
-
-NOALL=1 each_deploy backup_import "$@"
