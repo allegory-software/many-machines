@@ -225,14 +225,27 @@ backup_import() { # DEPLOY= MACHINE= BACKUP_MACHINE TIMESTAMP
 		must find "$files" -type f -print0 > "$stage/files-list"
 		while IFS= read -r -d '' file; do
 			must age -d -i "$key" -o "$stage/decrypted" -- "$file"
+			# the encrypted file has the original's mtime, which rsync needs for
+			# linking unchanged files to an existing backup.
+			must touch -r "$file" -- "$stage/decrypted"
 			must mv -T -- "$stage/decrypted" "$file"
 		done < "$stage/files-list"
 	fi
 
+	# link unchanged files to the closest newer backup. In backup_restore, that is
+	# the full backup made just before the import.
+	local newer
+	newer=$(VARS="backups_dir timestamp $VARS" ssh_script '
+		for name in $(ls -- "$backups_dir"); do
+			is_backup_timestamp "$name" && [[ $name > $timestamp ]] || continue
+			printf "%s\n" "$name"
+			break
+		done') || die "Cannot list backups: $backups_dir"
+
 	local dst_stage=$dest~import
 	AS_DEPLOY=1 must ssh_script 'mkdir -p -m 700 --' "$dst_stage"
 	DST_MACHINE=$MACHINE SRC_DIR=$stage/./files DST_DIR=$dst_stage/ \
-		DST_USER=$DEPLOY NODELETE=1 rsync_dir
+		LINK_DIR=${newer:+../$newer} DST_USER=$DEPLOY NODELETE=1 rsync_dir
 	AS_DEPLOY=1 must ssh_script 'mv -T --' "$dst_stage" "$dest"
 }
 

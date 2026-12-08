@@ -283,7 +283,7 @@ rsync_dir() {
 		[[ $port ]] && ssh_cmd+=(-p "$port")
 	fi
 
-	[[ $LINK_DIR ]] && {
+	[[ $LINK_DIR && ! $DST_MACHINE ]] && {
 		LINK_DIR=`realpath $LINK_DIR`
 		[[ -d $LINK_DIR ]] || die "rsync: LINK_DIR '$LINK_DIR' does not exist"
 	}
