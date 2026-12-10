@@ -279,17 +279,26 @@ backup_import() { # DEPLOY= MACHINE= TIMESTAMP BACKUP_MACHINE|RESTIC_REPO
 		SRC_MACHINE=$backup_machine SRC_DIR=$src_dir/./. DST_DIR=$files NODELETE=1 rsync_dir
 	fi
 
-	local header
-	if IFS= read -r -N 21 header < "$files/db.mdbx" && [[ $header == age-encryption.org/v1 ]]; then
-		local key=var/.backup_decrypt_key file
+	local db_file=$files/db.mdbx header
+	[[ -f $db_file.zst ]] && db_file+=.zst
+	if IFS= read -r -N 21 header < "$db_file" && [[ $header == age-encryption.org/v1 ]]; then
+		local key=var/.backup_decrypt_key file dst_file
 		[[ -r $key ]] || die "Backup decryption key missing: $key"
 		must find "$files" -type f -print0 > "$stage/files-list"
 		while IFS= read -r -d '' file; do
-			must age -d -i "$key" -o "$stage/decrypted" -- "$file"
+			dst_file=$file
+			if [[ $file == "$files/db.mdbx.zst" || $file == "$files/db.delta.zst" ]]; then
+				age -d -i "$key" -- "$file" | zstd -qd -c > "$stage/decrypted" \
+					|| die "Cannot decrypt and decompress backup file: $file"
+				dst_file=${file%.zst}
+			else
+				must age -d -i "$key" -o "$stage/decrypted" -- "$file"
+			fi
 			# the encrypted file has the original's mtime, which rsync needs for
 			# linking unchanged files to an existing backup.
 			must touch -r "$file" -- "$stage/decrypted"
-			must mv -T -- "$stage/decrypted" "$file"
+			must mv -T -- "$stage/decrypted" "$dst_file"
+			[[ $dst_file == "$file" ]] || must rm -- "$file"
 		done < "$stage/files-list"
 	fi
 
