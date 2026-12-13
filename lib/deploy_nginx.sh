@@ -1,6 +1,6 @@
 # deploy nginx config
 
-deploy_nginx_config() { # DOMAIN= HTTP_UNIX_SOCKET=|HTTP_PORT=
+deploy_nginx_config() { # DOMAIN= [EXTRA_DOMAINS=] HTTP_UNIX_SOCKET=|HTTP_PORT=
 
 	local CSP_OPTIONS=(
 default-src "${CSP_DEFAULT_SRC:-'self'};"
@@ -25,7 +25,8 @@ worker-src  "${CSP_WORKER_SRC:-'self'};"
 	[[ $HTTP_PORT        ]] && checkvars HTTP_PORT
 	[[ $HTTP_UNIX_SOCKET ]] && checkvars HTTP_UNIX_SOCKET
 
-	checkvars DOMAIN ACME_THUMBPRINT
+	checkvars ACME_THUMBPRINT
+	acme_domains; local domains=("${R1[@]}")
 
 	local acme_location="\
 	location ~ ^/\.well-known/acme-challenge/([-_a-zA-Z0-9]+)$ {
@@ -123,7 +124,7 @@ client_body_timeout 5s;
 $upstreams
 server {
 	listen 80;
-	server_name $DOMAIN;
+	server_name ${domains[*]};
 
 	location / {
 		return 301 https://\$host\$request_uri;
@@ -132,6 +133,17 @@ server {
 $error_page
 $acme_location
 }
+"
+
+	local DOMAIN key cer
+	for DOMAIN in "${domains[@]}"; do
+		acme_cert_keyfile; key=$R1
+		acme_cert_cerfile; cer=$R1
+		[[ -f $key && -f $cer ]] || {
+			key=/etc/nginx/selfsigned.key
+			cer=/etc/nginx/selfsigned.crt
+		}
+		nginx_conf+="\
 
 server {
 	listen 443 ssl;
@@ -144,8 +156,8 @@ server {
 	ssl_session_cache shared:SSL:10m;
 	ssl_session_timeout 4h;
 	ssl_session_tickets on;
-	ssl_certificate      /home/$DEPLOY/ssl_certificate;
-	ssl_certificate_key  /home/$DEPLOY/ssl_certificate_key;
+	ssl_certificate      $cer;
+	ssl_certificate_key  $key;
 	ssl_dhparam          /etc/nginx/dhparam.pem;
 
 	# add security-related headers
@@ -172,6 +184,7 @@ $error_page
 $acme_location
 }
 "
+	done
 
 	save "$nginx_conf" /etc/nginx/sites-enabled/$DEPLOY
 }
@@ -187,20 +200,29 @@ deploy_nginx_copy_5xx_html() {
 	fi
 }
 
-deploy_nginx_ln_ssl_files() {
-	acme_cert_keyfile; local KEY=$R1
-	acme_cert_cerfile; local CER=$R1
-	[[ -f $KEY && -f $CER ]] || {
-		KEY=/etc/nginx/selfsigned.key
-		CER=/etc/nginx/selfsigned.crt
-	}
-	ln_file $KEY /home/$DEPLOY/ssl_certificate_key;
-	ln_file $CER /home/$DEPLOY/ssl_certificate;
+deploy_nginx_config_reload() {
+	deploy_nginx_config
+	nginx_reload
+}
+
+deploy_nginx_issue_certs() {
+	deploy_nginx_config_reload
+	local failed=0
+	each_acme_domain acme_cert_issue "$@" || failed=1
+	deploy_nginx_config_reload
+	return $failed
+}
+
+deploy_nginx_renew_certs() {
+	local failed=0
+	each_acme_domain acme_cert_renew "$@" || failed=1
+	nginx_reload
+	return $failed
 }
 
 deploy_preinstall_nginx() {
 	[[ $DOMAIN ]] || return 0
-	acme_cert_restore
+	acme_certs_restore
 }
 
 deploy_install_nginx() {
@@ -208,13 +230,10 @@ deploy_install_nginx() {
 	[[ $DOMAIN ]] || return 0
 
 	deploy_nginx_copy_5xx_html
-	deploy_nginx_ln_ssl_files
-	deploy_nginx_config
-	nginx_reload
-	if [[ ! $NOSSL ]]; then
-		acme_cert_issue
-		deploy_nginx_ln_ssl_files
-		nginx_reload
+	if [[ $NOSSL ]]; then
+		deploy_nginx_config_reload
+	else
+		deploy_nginx_issue_certs
 	fi
 }
 

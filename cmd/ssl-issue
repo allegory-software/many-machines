@@ -2,4 +2,4 @@
 # ADMIN DOMAIN ; [--force] ; issue SSL certificates for deployment(s)
 . mmlib
 
-NOALL=1 each_deploy_with_domain md_ssh_script acme_cert_issue "$@"
+NOALL=1 each_deploy_with_domain md_ssh_script deploy_nginx_issue_certs "$@"

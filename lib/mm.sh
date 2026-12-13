@@ -372,6 +372,7 @@ _each_deploy_with_ssl() {
 	if md_var DOMAIN; then
 		local DOMAIN=$R1
 		md_var NOSSL && return
+		md_var EXTRA_DOMAINS; local EXTRA_DOMAINS=$R1
 		(DOMAIN=$DOMAIN "$@")
 	fi
 }
