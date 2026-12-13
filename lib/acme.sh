@@ -51,7 +51,7 @@ acme_ca_upload() {
 acme_cert_issue() { # DOMAIN=
 	checkvars DOMAIN
 	say "Issuing SSL certificate for domain: '$DOMAIN' ... "
-	acme_sh --issue -d $DOMAIN --stateless "$@"
+	acme_sh --issue -d $DOMAIN --stateless --keylength ec-384 "$@"
 	[[ $? == 2 ]] && return 2
 	nginx_reload
 }
