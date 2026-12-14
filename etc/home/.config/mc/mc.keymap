@@ -1,5 +1,5 @@
 [editor]
-Store = ctrl-c
-Paste = ctrl-v
-Cut = ctrl-x
+Store = ctrl-c; ctrl-insert
+Paste = ctrl-v; shift-insert
+Cut = ctrl-x; shift-delete
 WordRight = ctrl-right
