@@ -415,7 +415,7 @@ probe_backup_age() {
 		deploy=${dir%/}; deploy=${deploy##*/}
 		newest=$(date -u -d "${newest:0:10} ${newest:11:2}:${newest:14:2}:${newest:17:2}" +%s)
 		K=backup-age-$deploy V=$((T - newest)) \
-			MIN=0 MAX=0 HI=$((MON_BACKUP_MAX_AGE_HOURS * 3600)) log
+			MIN=0 MAX=$((MON_BACKUP_MAX_AGE_HOURS * 3600)) log
 	done
 }
 
@@ -447,7 +447,7 @@ probe_backup_age_restic() {
 		done
 		[[ $newest ]] || continue
 		K=backup-age-restic-$repo-$deploy V=$((T - $(date -d "$newest" +%s))) \
-			MIN=0 MAX=0 HI=$((MON_BACKUP_MAX_AGE_HOURS * 3600)) log
+			MIN=0 MAX=$((MON_BACKUP_MAX_AGE_HOURS * 3600)) log
 	done < restic.conf
 }
 
