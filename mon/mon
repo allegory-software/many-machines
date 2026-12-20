@@ -163,6 +163,8 @@ log() { # K= V= LO= HI= MIN= MAX= [MAXT=] T= T0= DIR= FILE=
 		fi
 	else
 		COUNTS[$K]=0
+		# episode ended: drop alert so notify() won't send it again.
+		[[ $DAEMON ]] && rm -f alerts/$K
 	fi
 
 	# show the value when running mon in foreground.
