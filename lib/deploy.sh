@@ -242,26 +242,29 @@ deploy_preinstall_app() { # [RESTORE_TIMESTAMP= RESTORE_BACKUP_MACHINE=]
 }
 
 deploy_upgrade_marker() { # DEPLOY= APP_SUBDIR -> R1
-	deploy_backups_dir "$APP_SUBDIR"
-	R1=$R1/pending_upgrade
+	R1=/home/$DEPLOY/app/$APP_SUBDIR/var/pending_upgrade
 }
 
-# the marker file holds the timestamp of the backup made before an upgrade that
-# has not finished. The app has not run since, so the db is still that backup.
-deploy_backup_before_upgrade() {
+# the marker file holds the commit that ran before an upgrade that has not
+# finished. a failed schema sync leaves the db unchanged, so rolling back only
+# needs that commit. a retried upgrade keeps the commit of the first attempt.
+deploy_save_commit_before_upgrade() {
 	[[ -d /home/$DEPLOY/app/.git ]] || return 0
 	deploy_upgrade_marker; local marker=$R1
 	[[ -e $marker ]] && return 0
-	local out
-	out=$(app backup auto --no-upload --if-changed) || die "Cannot back up before upgrade"
-	local path=${out##*$'\n'}
-	save "${path##*/}" $marker $DEPLOY
+	local commit
+	commit=$(run_as $DEPLOY git -C /home/$DEPLOY/app rev-parse HEAD) \
+		|| die "Cannot read the app commit before upgrade"
+	save "$commit" $marker $DEPLOY
 }
 
 deploy_rollback_app() {
+	checkvars DEPLOY REPO
 	deploy_upgrade_marker; local marker=$R1
 	catfile "$marker" || die "No unfinished upgrade to roll back."
-	deploy_restore_app "$R1"
+	must deploy_stop_app
+	git_clone_for $DEPLOY $REPO /home/$DEPLOY/app "$R1"
+	must deploy_start_app
 	must dry rm -f -- "$marker"
 }
 
@@ -271,7 +274,7 @@ deploy_install_app() { # [RESTORE_TIMESTAMP=]
 		deploy_checkout_backup_commits "$RESTORE_TIMESTAMP"
 	else
 		(deploy_stop_app)
-		deploy_backup_before_upgrade
+		deploy_save_commit_before_upgrade
 		git_clone_for $DEPLOY $REPO /home/$DEPLOY/app "$APP_VERSION"
 	fi
 	deploy_gen_conf
