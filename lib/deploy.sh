@@ -241,12 +241,37 @@ deploy_preinstall_app() { # [RESTORE_TIMESTAMP= RESTORE_BACKUP_MACHINE=]
 	fi
 }
 
+deploy_upgrade_marker() { # DEPLOY= APP_SUBDIR -> R1
+	deploy_backups_dir "$APP_SUBDIR"
+	R1=$R1/pending_upgrade
+}
+
+# the marker file holds the timestamp of the backup made before an upgrade that
+# has not finished. The app has not run since, so the db is still that backup.
+deploy_backup_before_upgrade() {
+	[[ -d /home/$DEPLOY/app/.git ]] || return 0
+	deploy_upgrade_marker; local marker=$R1
+	[[ -e $marker ]] && return 0
+	local out
+	out=$(app backup auto --no-upload --if-changed) || die "Cannot back up before upgrade"
+	local path=${out##*$'\n'}
+	save "${path##*/}" $marker $DEPLOY
+}
+
+deploy_rollback_app() {
+	deploy_upgrade_marker; local marker=$R1
+	catfile "$marker" || die "No unfinished upgrade to roll back."
+	deploy_restore_app "$R1"
+	must dry rm -f -- "$marker"
+}
+
 deploy_install_app() { # [RESTORE_TIMESTAMP=]
 	checkvars DEPLOY REPO APP APP_VERSION APP_SUBDIR
 	if [[ $RESTORE_TIMESTAMP ]]; then
 		deploy_checkout_backup_commits "$RESTORE_TIMESTAMP"
 	else
 		(deploy_stop_app)
+		deploy_backup_before_upgrade
 		git_clone_for $DEPLOY $REPO /home/$DEPLOY/app "$APP_VERSION"
 	fi
 	deploy_gen_conf
@@ -257,6 +282,8 @@ deploy_install_app() { # [RESTORE_TIMESTAMP=]
 		must app install forealz
 	fi
 	each_deploy_app_service service_enable_and_start
+	deploy_upgrade_marker
+	must dry rm -f -- "$R1"
 }
 
 deploy_install_app_fast() {

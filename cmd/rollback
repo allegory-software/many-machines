@@ -1,0 +1,5 @@
+#!/bin/bash
+# BACKUP ;; undo an unfinished app upgrade: restore its pre-upgrade code and data
+. mmlib
+
+NOALL=1 each_deploy md_ssh_script deploy_rollback_app
