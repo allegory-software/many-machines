@@ -11,6 +11,7 @@ postinstall_mc() { mc_conf_upload; }
 mc_conf_spread() {
 	local USER
 	for USER in `ls -1 /home`; do
+		user_exists "$USER" || continue
 		cp_dir /root/.config/mc /home/$USER/.config/ $USER
 	done
 }

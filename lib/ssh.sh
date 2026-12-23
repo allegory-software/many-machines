@@ -1,28 +1,31 @@
 # ssh lib: ssh config and operation wrappers.
 
 # common ssh options for ssh, autossh, sshfs and rsync
-ssh_opt() { # MACHINE= [SSH_CLOSE=] -> SSH options, command prefix
-	local auth=publickey
+ssh_opt() { # MACHINE= [SSH_CLOSE=] [interactive|script] -> SSH options, command prefix
+	local mode=$1 password_file
+	DEPLOY= md_varfile root_pass && password_file=$R1
 	R2=()
-	if DEPLOY= md_varfile root_pass && [[ ${R1##*/} == .root_pass && -s $R1 ]]; then
-		auth+=,password
+	R1=(
+		-o ConnectTimeout=3
+		-o PreferredAuthentications=publickey${password_file:+,password}
+		-o UserKnownHostsFile=var/machines/$MACHINE/.ssh_hostkey
+	)
+	if [[ $password_file ]]; then
 		R2=(env
 			SSH_ASKPASS="$PWD/lib/ssh-askpass"
 			SSH_ASKPASS_REQUIRE=force
-			MM_SSH_ROOT_PASS_FILE="$PWD/$R1"
+			MM_SSH_ROOT_PASS_FILE="$PWD/$password_file"
 		)
+		R1+=(
+			-o BatchMode=no
+			-o PasswordAuthentication=yes
+			-o StrictHostKeyChecking=yes
+			-o NumberOfPasswordPrompts=1
+		)
+		[[ $mode ]] && R1+=(-l root)
+	elif [[ $mode == script ]]; then
+		R1+=(-o BatchMode=yes)
 	fi
-	R1=(
-		-o ConnectTimeout=3
-		-o PreferredAuthentications=$auth
-		-o UserKnownHostsFile=var/machines/$MACHINE/.ssh_hostkey
-	)
-	[[ ${#R2[@]} != 0 ]] && R1+=(
-		-o BatchMode=no
-		-o PasswordAuthentication=yes
-		-o StrictHostKeyChecking=yes
-		-o NumberOfPasswordPrompts=1
-	)
 	# try current key but also any old keys, in case the pubkey was not updated
 	# on the remote host when the privkey was renewed.
 	set +f # enable globbing
@@ -45,14 +48,15 @@ ssh_to() { # [AS_USER=] [AS_DEPLOY=1 DEPLOY=] MACHINE= [SSH_TTY=1] ["SCRIPT" ARG
 	[[ $1 ]] || local MM_SSH_TTY=1
 	ip_port_of "$MACHINE" ssh; local HOST=$R1 PORT=$R2
 	local sudo; [[ $AS_USER ]] && { [[ $1 ]] && sudo="sudo -i -u $AS_USER --" || sudo="su - $AS_USER --"; }
-	ssh_opt
-	[[ ${#R2[@]} != 0 ]] && R1+=(-l root)
+	local mode=script; [[ $MM_SSH_TTY ]] && mode=interactive
+	ssh_opt "$mode"
+	R1+=(-o SendEnv=LC_ALL)
 	[[ $PORT ]] && R1+=(-p "$PORT")
-	[[ $MM_SSH_TTY ]] && R1+=(-t) || R1+=(-o BatchMode=yes)
+	[[ $MM_SSH_TTY ]] && R1+=(-t)
 	# NOTE: ssh relays the remote command's exit code back to the user,
 	# so it's hard to tell when ssh fails from when the command fails,
 	# so all scripts must exit with code 0, anything else will cause an abort.
-	run "${R2[@]}" ssh "${R1[@]}" "$HOST" -- $sudo "$@"; local ret=$?
+	LC_ALL=C.UTF-8 run "${R2[@]}" ssh "${R1[@]}" "$HOST" -- $sudo "$@"; local ret=$?
 	[[ $ret == 0 ]] || debug "MACHINE=$MACHINE ssh_to $sudo: [$ret]"
 	return $ret
 }
@@ -126,7 +130,7 @@ ssh_save_stdin() { # FILE [USER] [MODE]
 
 ssh_save() { # S FILE [USER] [MODE]
 	local s=$1 file=$2; shift; shift
-	checkvars s- file
+	checkvars file
 	ssh_save_stdin $file "$@" <<< "$s"
 }
 
@@ -134,19 +138,21 @@ ssh_save() { # S FILE [USER] [MODE]
 
 ssh_hostkey() {
 	ip_of "$1"; local MACHINE=$R2
-	catfile var/machines/$MACHINE/.ssh_hostkey || return
-	# newer ssh-keyscan also saves a "# HOST:PORT SSH-2.0-..." line: skip it.
-	local s=$R1 line
-	while IFS= read -r line; do
-		[[ $line == \#* ]] && continue
-		R1=$line
-	done <<< "$s"
+	catfile var/machines/$MACHINE/.ssh_hostkey
 }
 
 ssh_hostkey_update() {
 	ip_of "$MACHINE"; local IP=$R1; local MACHINE=$R2
 	say "Updating SSH host fingerprint for machine: $MACHINE ..."
-	must ssh-keyscan -4 -T 2 -t ed25519 $IP > var/machines/$MACHINE/.ssh_hostkey
+	local hostkey line
+	hostkey=$(must ssh-keyscan -4 -T 2 -t ed25519 $IP) || exit 1
+	# newer ssh-keyscan also saves a "# HOST:PORT SSH-2.0-..." line: skip it.
+	while IFS= read -r line; do
+		[[ $line == \#* ]] && continue
+		hostkey=$line
+	done <<< "$hostkey"
+	local file=var/machines/$MACHINE/.ssh_hostkey
+	printf '%s\n' "$hostkey" > "$file" || die "Cannot write $file."
 }
 
 ssh_mk_config_dir() {

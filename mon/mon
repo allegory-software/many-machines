@@ -427,6 +427,7 @@ probe_backup_age_restic() {
 	[[ -f restic.conf && $MON_BACKUP_MAX_AGE_HOURS ]] || return 0
 	local deploy repo url key_id key host region bucket path s newest token t
 	while read -r deploy repo url key_id key; do
+		[[ $deploy ]] || continue
 		url=${url#s3:https://} # host/bucket[/path]
 		host=${url%%/*}
 		region=${host#s3.}; region=${region%%.*}
