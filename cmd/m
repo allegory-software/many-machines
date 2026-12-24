@@ -5,10 +5,10 @@
 FMT="%-10s %-7s %-15s %-15s %s\n"
 _f() {
 	local ACTIVE=YES; machine_is_active || ACTIVE=no
+	ip_of "$MACHINE"; local USE_LOCAL=; [[ $R3 == local ]] && USE_LOCAL='*'
 	md_var public_ip; local PUBLIC_IP=$R1
 	md_var local_ip; local LOCAL_IP=$R1
-	md_var local_subnet; local LOCAL_SUBNET=$R1
-	printf "$FMT" $MACHINE "$ACTIVE" "$PUBLIC_IP" "$LOCAL_IP" "$LOCAL_SUBNET"
+	printf "$FMT" $MACHINE "$ACTIVE" "$PUBLIC_IP" "$LOCAL_IP" "$USE_LOCAL"
 }
-printf "$WHITE$FMT$ENDCOLOR" MACHINE ACTIVE PUBLIC_IP LOCAL_IP LOCAL_SUBNET
+printf "$WHITE$FMT$ENDCOLOR" MACHINE ACTIVE PUBLIC_IP LOCAL_IP USE_LOCAL
 QUIET=1 INACTIVE=1 each_machine _f

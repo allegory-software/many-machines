@@ -1,15 +1,17 @@
 # ssh lib: ssh config and operation wrappers.
 
 # common ssh options for ssh, autossh, sshfs and rsync
-ssh_opt() { # MACHINE= [SSH_CLOSE=] [interactive|script] -> SSH options, command prefix
-	local mode=$1 password_file
+ssh_opt() { # MACHINE= [SSH_CLOSE=] [interactive|script] [PORT] -> SSH options, command prefix
+	local mode=$1 port=$2 password_file
 	DEPLOY= md_varfile root_pass && password_file=$R1
 	R2=()
 	R1=(
 		-o ConnectTimeout=3
 		-o PreferredAuthentications=publickey${password_file:+,password}
 		-o UserKnownHostsFile=var/machines/$MACHINE/.ssh_hostkey
+		-o HostKeyAlias=$MACHINE
 	)
+	[[ $port ]] && R1+=(-o "Port=$port")
 	if [[ $password_file ]]; then
 		R2=(env
 			SSH_ASKPASS="$PWD/lib/ssh-askpass"
@@ -33,11 +35,11 @@ ssh_opt() { # MACHINE= [SSH_CLOSE=] [interactive|script] -> SSH options, command
 	set -f
 	local i n=${#a[@]}
 	for ((i=n-1; i>=0; i--)); do
-		[[ -f ${a[$i]} ]] && R1+=(-i ${a[$i]})
+		[[ -f ${a[$i]} ]] && R1+=(-o "IdentityFile=${a[$i]}")
 	done
 	[[ $SSH_CLOSE ]] || R1+=(
 		-o ControlMaster=auto
-		-o ControlPath=$HOME/.ssh/control-$MACHINE-$USER
+		-o ControlPath="$HOME/.ssh/control-$MACHINE-%h-%p-%r"
 		-o ControlPersist=600
 	)
 }
@@ -49,9 +51,8 @@ ssh_to() { # [AS_USER=] [AS_DEPLOY=1 DEPLOY=] MACHINE= [SSH_TTY=1] ["SCRIPT" ARG
 	ip_port_of "$MACHINE" ssh; local HOST=$R1 PORT=$R2
 	local sudo; [[ $AS_USER ]] && { [[ $1 ]] && sudo="sudo -i -u $AS_USER --" || sudo="su - $AS_USER --"; }
 	local mode=script; [[ $MM_SSH_TTY ]] && mode=interactive
-	ssh_opt "$mode"
+	ssh_opt "$mode" "$PORT"
 	R1+=(-o SendEnv=LC_ALL)
-	[[ $PORT ]] && R1+=(-p "$PORT")
 	[[ $MM_SSH_TTY ]] && R1+=(-t)
 	# NOTE: ssh relays the remote command's exit code back to the user,
 	# so it's hard to tell when ssh fails from when the command fails,
@@ -137,19 +138,19 @@ ssh_save() { # S FILE [USER] [MODE]
 # ssh config -----------------------------------------------------------------
 
 ssh_hostkey() {
-	ip_of "$1"; local MACHINE=$R2
+	machine_of "$1"; local MACHINE=$R1
 	catfile var/machines/$MACHINE/.ssh_hostkey
 }
 
 ssh_hostkey_update() {
-	ip_of "$MACHINE"; local IP=$R1; local MACHINE=$R2
+	ip_port_of "$MACHINE" ssh; local IP=$R1 PORT=$R2 MACHINE=$R3
 	say "Updating SSH host fingerprint for machine: $MACHINE ..."
 	local hostkey line
-	hostkey=$(must ssh-keyscan -4 -T 2 -t ed25519 $IP) || exit 1
+	hostkey=$(must ssh-keyscan -4 -T 2 -t ed25519 -p "${PORT:-22}" "$IP") || exit 1
 	# newer ssh-keyscan also saves a "# HOST:PORT SSH-2.0-..." line: skip it.
 	while IFS= read -r line; do
 		[[ $line == \#* ]] && continue
-		hostkey=$line
+		hostkey="$MACHINE ${line#* }"
 	done <<< "$hostkey"
 	local file=var/machines/$MACHINE/.ssh_hostkey
 	printf '%s\n' "$hostkey" > "$file" || die "Cannot write $file."
@@ -206,13 +207,15 @@ _ssh_pubkeys() { # [USERS]
 		local HOME=/home/$USER; [[ $USER == root ]] && HOME=/root
 		local kf=$HOME/.ssh/authorized_keys
 		[[ -f $kf ]] || continue
-		local line
-		while IFS= read -r line; do
-			while read -r type key name; do
-				[[ $key ]] || continue
-				printf "%s\n" "$MACHINE $USER $type $key $name"
-			done <<< "$line"
-		done < $kf
+		awk -v machine="$MACHINE" -v user="$USER" '
+			BEGIN { key_type = "^(ssh|ecdsa|sk)-" }
+			$1 ~ /^#/ { next }
+			# remove options: comma-separated, quoted values may hold blanks.
+			$1 !~ key_type {
+				sub(/^[[:blank:]]*([^[:blank:]"]|"([^"\\]|\\.)*")*[[:blank:]]+/, "")
+			}
+			$1 ~ key_type && NF >= 2 { print machine, user, $0 }
+		' $kf
 	done
 }
 ssh_pubkeys() { # [USERS]
@@ -284,9 +287,8 @@ rsync_dir() {
 
 	local -a ssh_cmd R2=()
 	if [[ $MACHINE ]]; then
-		ssh_opt
+		ssh_opt "" "$port"
 		ssh_cmd=(ssh "${R1[@]}")
-		[[ $port ]] && ssh_cmd+=(-p "$port")
 	fi
 
 	[[ $LINK_DIR && ! $DST_MACHINE ]] && {

@@ -28,8 +28,8 @@ rel_path $MOUNT_DIR $PWD0; MOUNT_DIR=$R1
 mountpoint -q $MOUNT_DIR && die "Already mounted: $MOUNT_DIR"
 must mkdir -p $MOUNT_DIR
 _f() {
-	ip_of $MACHINE; local HOST=$R1
-	SSH_CLOSE=1 ssh_opt
+	ip_port_of "$MACHINE" ssh; local HOST=$R1 PORT=$R2
+	SSH_CLOSE=1 ssh_opt "" "$PORT"
 	run "${R2[@]}" sshfs -o reconnect "${R1[@]}" \
 		root@$HOST${REMOTE_DIR:+:$REMOTE_DIR} $MOUNT_DIR
 }

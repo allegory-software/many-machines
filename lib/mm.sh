@@ -233,17 +233,16 @@ ip_of() { # MD -> IP, MACHINE, 'LOCAL|PUBLIC'
 	machine_of "$1"; local m1=$R1
 	local DEPLOY= # so md_var uses MACHINE not DEPLOY
 	this_machine; local m0=$R1
-	local kind=public
+	local kind=local
 	if [[ $m1 == $m0 ]]; then
-		kind=local
+		R1=127.0.0.1
 	else
-		MACHINE=$m0 md_var local_subnet; local m0_subnet=$R1
-		MACHINE=$m1 md_var local_subnet; local m1_subnet=$R1
-		if [[ $m0_subnet && $m0_subnet == $m1_subnet ]]; then
-			kind=local
+		MACHINE=$m1 md_var local_ip
+		if [[ ! $R1 || ! $(ip -4 route show match $R1/32 scope link) ]]; then
+			kind=public
+			MACHINE=$m1 md_var public_ip || die "Machine $m1 has no public_ip."
 		fi
 	fi
-	MACHINE=$m1 md_var ${kind}_ip || die "Machine $m1 has no ${kind}_ip."
 	R2=$m1 R3=$kind
 }
 
