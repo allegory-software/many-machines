@@ -48,16 +48,23 @@ ssh_to() { # [AS_USER=] [AS_DEPLOY=1 DEPLOY=] MACHINE= [SSH_TTY=1] ["SCRIPT" ARG
 	local LOCAL_PORT=${LOCAL_PORT:-$REMOTE_PORT}
 	[[ $AS_DEPLOY && $DEPLOY ]] && local AS_USER=$DEPLOY
 	[[ $1 ]] || local MM_SSH_TTY=1
-	ip_port_of "$MACHINE" ssh; local HOST=$R1 PORT=$R2
 	local sudo; [[ $AS_USER ]] && { [[ $1 ]] && sudo="sudo -i -u $AS_USER --" || sudo="su - $AS_USER --"; }
-	local mode=script; [[ $MM_SSH_TTY ]] && mode=interactive
-	ssh_opt "$mode" "$PORT"
-	R1+=(-o SendEnv=LC_ALL)
-	[[ $MM_SSH_TTY ]] && R1+=(-t)
-	# NOTE: ssh relays the remote command's exit code back to the user,
-	# so it's hard to tell when ssh fails from when the command fails,
-	# so all scripts must exit with code 0, anything else will cause an abort.
-	LC_ALL=C.UTF-8 run "${R2[@]}" ssh "${R1[@]}" "$HOST" -- $sudo "$@"; local ret=$?
+	this_machine
+	if [[ $MACHINE == $R1 ]]; then
+		# mm runs as root; run the string that ssh passes to the remote shell.
+		local cmd="$sudo $*"; [[ $cmd == " " ]] && cmd="exec bash -l"
+		LC_ALL=C.UTF-8 run bash -c "cd /root && $cmd"; local ret=$?
+	else
+		ip_port_of "$MACHINE" ssh; local HOST=$R1 PORT=$R2
+		local mode=script; [[ $MM_SSH_TTY ]] && mode=interactive
+		ssh_opt "$mode" "$PORT"
+		R1+=(-o SendEnv=LC_ALL)
+		[[ $MM_SSH_TTY ]] && R1+=(-t)
+		# NOTE: ssh relays the remote command's exit code back to the user,
+		# so it's hard to tell when ssh fails from when the command fails,
+		# so all scripts must exit with code 0, anything else will cause an abort.
+		LC_ALL=C.UTF-8 run "${R2[@]}" ssh "${R1[@]}" "$HOST" -- $sudo "$@"; local ret=$?
+	fi
 	[[ $ret == 0 ]] || debug "MACHINE=$MACHINE ssh_to $sudo: [$ret]"
 	return $ret
 }

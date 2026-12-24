@@ -62,7 +62,7 @@ git_clone_for() { # USER REPO DIR [VERSION]
 			elif [[ $FORCE_CHECKOUT == reset ]]; then
 				must git reset --hard
 			else
-				die "$DIR has local changes. Set FORCE_CHECKOUT to skip or reset."
+				die "$DIR has local changes. Set FORCE_CHECKOUT=skip or FORCE_CHECKOUT=reset."
 			fi
 		fi
 	else
