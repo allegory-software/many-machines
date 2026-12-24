@@ -107,7 +107,7 @@ _mv() { # TYPE OPT OLD NEW
 	if [[ ! -e $old ]]; then
 		say "$s not found: '$old'"
 	elif [[ $type == dir && ! -d $old ]]; then
-		say "$s not a dir: '$OLD'"
+		say "$s not a dir: '$old'"
 	elif [[ $type == file && ! -f $old ]]; then
 		say "$s not a file: '$old'"
 	elif [[ $type == file ]] && cmp -s $old $new; then
@@ -153,7 +153,8 @@ dir_sha() { # DIR
 	local DIR="$1"
 	checkvars DIR
 	[[ -d $DIR ]] || die "Dir not found: $DIR"
-	local sha=$(
+	local sha
+	sha=$(
 		must cd $DIR
 		(
 			find . -print0 | LC_ALL=C sort -z | sha1sum # SHA the dir structure
@@ -205,6 +206,8 @@ remove_line() { # REGEX FILE
 	sayn "Removing lines containing pattern '$regex' from '$file' ... "
 	if grep -q "$regex" $file; then
 		[[ ! $DRY ]] && grep -v "$regex" $file > $file.temp # exits with 1
+		must dry chown --reference=$file $file.temp
+		must dry chmod --reference=$file $file.temp
 		must dry mv $file.temp $file
 		say "OK"
 	else

@@ -104,9 +104,9 @@ _md_combined_action() { # ACTION= [MODULE1 ...]
 		local failed=
 		say; say "${LIGHTYELLOW}$module${ENDCOLOR}"
 		ACTION=pre$ACTION md_fn $module && { run dry $R1 $module || failed=$?; }
-		VARS="ACTION $VARS" md_ssh_script "md_fn $module && run dry \$R1 $module" || failed=$?
+		VARS="ACTION $VARS" md_ssh_script "! md_fn $module || run dry \$R1 $module" || failed=$?
 		ACTION=post$ACTION md_fn $module && { run dry $R1 $module || failed=$?; }
-		if [[ $failed == 1 ]]; then
+		if [[ $failed ]]; then
 			FAILS[$module]=1
 			say; say "${LIGHTRED}FAILED [$failed] ${ENDCOLOR}"
 		fi

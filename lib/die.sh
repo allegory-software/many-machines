@@ -65,12 +65,12 @@ must()      { debug "MUST: $*"; "$@"; local ret=$?; [[ $ret == 0 ]] || die "$* [
 dry()       { if [[ $DRY ]]; then say "DRY: $*"; else "$@"; fi; }
 nag()       { [[ $VERBOSE ]] || return 0; say "$@"; }
 
+# a subshell starts its own list: it must not run the parent's commands.
 on_exit() { # CMD ARGS ...
-	local s=`trap -p EXIT`; s=${s:9:-7}
+	[[ $ON_EXIT_PID == $BASHPID ]] || { ON_EXIT=; ON_EXIT_PID=$BASHPID; }
 	quote_args "$@"
-	trap "$s
-${R1[*]}
-" EXIT
+	ON_EXIT+="${R1[*]}"$'\n'
+	trap "$ON_EXIT" EXIT
 }
 
 # arg checking and sanitizing
@@ -181,14 +181,6 @@ to_keys() { # MAP KEY1 ...
 	local -n map=$1; shift
 	local s; for s in "$@"; do
 		map[$s]=1
-	done
-}
-
-array_reverse() {
-	local i
-	R1=()
-	for ((i=len-1; i>=0; i--)); do
-		R1+=("${1[i]}")
 	done
 }
 

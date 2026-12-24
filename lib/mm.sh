@@ -229,7 +229,7 @@ machine_of() { # MACHINE|DEPLOY -> MACHINE, [DEPLOY]
 	fi
 }
 
-ip_of() { # MD -> IP, MACHINE, 'LOCAL|PUBLIC'
+ip_of() { # MD -> IP, MACHINE, 'local|public'
 	machine_of "$1"; local m1=$R1
 	local DEPLOY= # so md_var uses MACHINE not DEPLOY
 	this_machine; local m0=$R1
@@ -237,9 +237,12 @@ ip_of() { # MD -> IP, MACHINE, 'LOCAL|PUBLIC'
 	if [[ $m1 == $m0 ]]; then
 		R1=127.0.0.1
 	else
+		# an unrelated LAN with an overlapping subnet also matches: accepted,
+		# the host key check rejects the wrong host.
 		MACHINE=$m1 md_var local_ip
 		if [[ ! $R1 || ! $(ip -4 route show match $R1/32 scope link) ]]; then
 			kind=public
+			# public_ip is required on every machine.
 			MACHINE=$m1 md_var public_ip || die "Machine $m1 has no public_ip."
 		fi
 	fi

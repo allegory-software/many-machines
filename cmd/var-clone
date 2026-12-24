@@ -7,7 +7,7 @@ checkvars REPO
 
 on_exit run rm -rf var.new
 git_clone_for root $REPO var.new
-must mv --backup=numbered var.new var
+must mv -T --backup=numbered var.new var
 must chmod 770 var
 
 [[ "$KEY" ]] && {
