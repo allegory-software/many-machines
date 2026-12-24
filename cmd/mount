@@ -30,7 +30,8 @@ must mkdir -p $MOUNT_DIR
 _f() {
 	ip_port_of "$MACHINE" ssh; local HOST=$R1 PORT=$R2
 	SSH_CLOSE=1 ssh_opt "" "$PORT"
-	run "${R2[@]}" sshfs -o reconnect "${R1[@]}" \
+	run "${R2[@]}" sshfs -o reconnect -o allow_other \
+		-o idmap=user,uid=$SUDO_UID,gid=$SUDO_GID "${R1[@]}" \
 		root@$HOST${REMOTE_DIR:+:$REMOTE_DIR} $MOUNT_DIR
 }
 NOALL=1 each_md _f

@@ -8,7 +8,7 @@ ssh_opt() { # MACHINE= [SSH_CLOSE=] [interactive|script] [PORT] -> SSH options, 
 	R1=(
 		-o ConnectTimeout=3
 		-o PreferredAuthentications=publickey${password_file:+,password}
-		-o UserKnownHostsFile=var/machines/$MACHINE/.ssh_hostkey
+		-o UserKnownHostsFile=$PWD/var/machines/$MACHINE/.ssh_hostkey
 		-o HostKeyAlias=$MACHINE
 	)
 	[[ $port ]] && R1+=(-o "Port=$port")
